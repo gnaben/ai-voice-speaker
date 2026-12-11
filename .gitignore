@@ -1,0 +1,24 @@
+# Secrets and per-machine settings: never commit these
+fish.env
+*.env
+!fish.env.example
+settings.json
+settings.json.tmp
+
+# Runtime data: received text, speech history, generated audio, logs
+history.json
+history.json.tmp
+queue/
+done/
+cache/
+logs/
+*.part
+*.opus
+*.wav
+*.mp3
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

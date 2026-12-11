@@ -1,0 +1,225 @@
+# AI Voice Speaker
+
+日本語版: [README.ja.md](README.ja.md)
+
+A small Windows desktop app that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
+
+- Receives text over HTTP, WebSocket, or a watched folder
+- Tags on each message (report, chat, question, alert, ...) and a filter for which tags are spoken
+- Volume, stop, clear queue, history with replay
+- Voice and model can be changed in the window, in `settings.json`, or per message
+- Replay a past message with a different model, export it as MP3, copy its text
+
+The window is in Japanese only. [The window, label by label](#the-window-label-by-label) gives the English meaning of each control.
+
+## Requirements
+
+- Windows 10 or 11 (playback, single-instance check and autostart use Windows APIs)
+- Python 3.10 or later, with Tk (included in the python.org installer)
+- [ffmpeg](https://ffmpeg.org/) on `PATH` (`winget install Gyan.FFmpeg`)
+- A Fish Audio account and API key. Speech generation is billed by Fish Audio.
+
+## Setup
+
+```powershell
+git clone <this repository> ai-voice-speaker
+cd ai-voice-speaker
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+copy fish.env.example fish.env
+notepad fish.env                    # paste your key after FISH_API_KEY=
+.venv\Scripts\pythonw.exe app.py
+```
+
+On first start the app creates `settings.json` (including a random shared token) and the folders `queue\`, `done\`, `cache\` and `logs\`. All of these are in `.gitignore`.
+
+To try it, send a message from the same PC:
+
+```powershell
+$env:AI_VOICE_SPEAKER_URL = "http://127.0.0.1:8765"
+$env:AI_VOICE_SPEAKER_TOKEN = "<token>"      # the トークンをコピー button copies it
+python client\speak.py -c chat "Hello. Can you hear me?"
+```
+
+### Getting a Fish Audio API key
+
+1. Sign in at <https://fish.audio/>.
+2. Open the API keys page (<https://fish.audio/app/api-keys/>) and create a key.
+3. Put it in `fish.env` as `FISH_API_KEY=...`, or set the environment variable `FISH_API_KEY` (the variable wins if both exist).
+
+The key is only ever sent to `api.fish.audio` in the `Authorization` header. It is not written to logs or to `settings.json`.
+
+### Choosing a voice and a model
+
+- **Voice**: a Fish Audio voice has an ID (the `reference_id`), the long hexadecimal string in the voice's page address. Paste it into the 声 (reference_id) field and press 適用. If the field is empty, no `reference_id` is sent and Fish Audio uses its default voice.
+- **Model**: pick one from the モデル drop-down or type any model name. The drop-down lists `drama-3`, `s3-pro`, `s2.1-pro`, `s3-pro-free` and `s2.1-pro-free`. Model names and prices change; check the [Fish Audio documentation](https://docs.fish.audio/) for what your account can use. To change the list, edit `MODEL_PRESETS` in `app.py`.
+
+Both take effect from the next message, without a restart. The app does not check the values: a wrong model name or voice ID makes Fish Audio return an error and that message is marked 失敗 (failed) in the history.
+
+## Sending text
+
+A message is a JSON object. Only `text` is required.
+
+```json
+{"text": "[cheerfully] All tests passed!", "category": "report", "model": "drama-3"}
+```
+
+| Field | Meaning | When omitted |
+|---|---|---|
+| `text` | What to say | (required) |
+| `category` | Tag key, see [Tags](#tags) | `other` |
+| `model` | Model for this message only | The model set in the app |
+| `voice` | Voice `reference_id` for this message only | The voice set in the app |
+| `ts` | Sender's timestamp, any string | Time of receipt |
+
+Bracket tags such as `[cheerfully]` and angle-bracket tags such as `<whisper>...</whisper>` are passed to Fish Audio untouched; whether they have an effect depends on the model. Before speaking, the app removes URLs, emoji and Markdown decoration (`*`, backticks, leading `#` and `>`). The history keeps the original text.
+
+There are three ways in. All of them end up in the same queue.
+
+### 1. HTTP (simplest)
+
+`POST /speak` with the JSON as the body and the token in the `Authorization` header.
+
+```bash
+curl -s http://HOST:8765/speak \
+  -H "Authorization: Bearer $AI_VOICE_SPEAKER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Deployment finished.", "category": "report"}'
+```
+
+The reply is `{"ok": true, "id": "..."}`, or `{"ok": false, "error": "..."}` with status 400 (bad message), 401 (bad token) or 413 (over 64 KB).
+
+[`client/speak.py`](client/speak.py) wraps this in a command. It needs only the Python standard library, so you can copy that one file to the sending machine:
+
+```bash
+python3 speak.py -c question "Shall I go ahead?"
+echo "text from a pipe" | python3 speak.py -c report -m drama-3
+```
+
+It reads the address and token from `--url` / `--token`, then the environment variables `AI_VOICE_SPEAKER_URL` / `AI_VOICE_SPEAKER_TOKEN`, then `~/.config/ai-voice-speaker/config.json`. With `-q` it prints nothing and always exits 0, so a failed send never interrupts the caller.
+
+### 2. WebSocket
+
+Connect to `ws://HOST:8765/` (or `/ws`) with the same `Authorization: Bearer <token>` header, and send one JSON text frame per message. Each frame gets a reply frame, `{"ok": true, "id": "..."}` or `{"ok": false, "error": "..."}`; a bad message does not close the connection. Use this when you want to keep one connection open.
+
+### 3. Watched folder
+
+Any `.json` file that appears in `queue\` is read. Write to a name ending in `.part` and rename when done; `.part` files are ignored. `recv_text.py` does this for JSON arriving on standard input, which is convenient over SSH:
+
+```bash
+echo '{"text": "Hello", "category": "chat"}' | ssh windows-pc 'python C:\path\to\ai-voice-speaker\recv_text.py'
+```
+
+### What happens to a message
+
+- Messages are spoken one at a time in arrival order. Processed files move to `done\` and are deleted after 7 days.
+- A message that has waited more than 15 minutes is dropped unspoken.
+- While speech is switched off, incoming messages are discarded by default (they still appear in the history). Tick OFF の間は溜める to keep them and speak them when speech is switched back on; the 15-minute limit still applies.
+- Messages whose tag is filtered out are not spoken but appear in the history, where you can play them later.
+
+## Tags
+
+Every message carries a tag in `category`. The window has a checkbox per tag; unticked tags are not spoken.
+
+The default tags are `report`, `chat`, `question`, `alert` and `other`. Press タグを編集… to add tags, delete them, change their display names or reorder them. A tag has a key (what senders write in `category`: lower-case letters, digits, `-` and `_`, up to 32 characters) and a display name (anything).
+
+`other` is the catch-all: a message with no `category`, an unknown key or a deleted tag is treated as `other`. It can be renamed but not deleted.
+
+Tags are stored in `settings.json` under `category_labels`; the on/off state of the filter is under `categories`.
+
+## The window, label by label
+
+| Label | Meaning |
+|---|---|
+| 状態: 待機中 / 生成中 / 再生中, キュー | State: idle / generating / playing, and how many messages are waiting |
+| 発話 ON | Speech on/off |
+| OFF の間は溜める | Keep messages that arrive while speech is off, instead of discarding them |
+| カテゴリフィルタ | Tag filter: a preset drop-down and one checkbox per tag |
+| タグを編集… | Tag editor: 追加 add, 表示名を変更 rename, 削除 delete, ↑ ↓ reorder |
+| 音声: モデル, 声 (reference_id), 適用, 既定に戻す | Model, voice ID, apply, reset to defaults |
+| 音量 | Volume, also applies to audio that is already playing |
+| 停止 | Stop the message being generated or played |
+| キュー全クリア | Discard everything that is waiting |
+| 選んだ履歴を再生 | Replay the selected history row (double-click does the same) |
+| 選んだ履歴を、モデルを変えて再生 | Replay the selected row with another model. Reuses cached audio for the same text, voice and model; otherwise generates it and adds a row marked （再生成） |
+| History columns: 時刻, カテゴリ, 経路, 送信元IP, モデル, 状態, テキスト | Time, tag, route (WebSocket / HTTP / folder), sender IP, model actually used, status, original text |
+| Box under the history | Full original text of the selected row |
+| Right-click menu: 再生, モデルを変えて再生, テキストをコピー, MP3に書き出す… | Replay, replay with another model, copy the original text, export as MP3 |
+| WS: 待受中 :8765 接続 N | The server is listening on that port, with N WebSocket connections |
+| トークンをコピー | Copy the shared token to the clipboard |
+
+Status values in the history: 再生済み played, 生成中 generating, 再生中 playing, 停止 stopped, 失敗 failed, フィルタ除外 filtered out, OFF中で破棄 discarded while off.
+
+## Settings
+
+`settings.json` is written by the app; [`settings.example.json`](settings.example.json) shows every key with its default. You can edit the file while the app is running: it is re-read within about half a second and the window follows. Only the `ws_*` keys need a restart.
+
+| Key | Meaning |
+|---|---|
+| `enabled`, `keep_when_off` | Speech on/off, and whether to keep messages while off |
+| `category_labels`, `categories` | Tags (key to display name) and which are spoken |
+| `volume` | 0 to 100 |
+| `tts_model`, `tts_reference_id` | Default model and voice |
+| `export_dir` | Folder last used for MP3 export |
+| `ws_enabled`, `ws_host`, `ws_port` | Whether to run the HTTP/WebSocket server, and where it listens |
+| `ws_token` | Shared token. Generated on first start. Set it to `""` and restart to get a new one |
+
+The last 200 history entries are kept in `history.json`; audio for the most recent 50 is kept in `cache\`.
+
+## Start at logon
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_task.ps1
+```
+
+This registers a Task Scheduler task named `AiVoiceSpeaker` that starts the app minimized when you log on. A second copy of the app exits immediately, so starting it twice is harmless. Closing the window quits the app; minimize it to keep it running.
+
+## Using it from an AI assistant (Muse and others)
+
+[docs/MUSE.md](docs/MUSE.md) is a step-by-step guide for hooking up an assistant that follows a `CLAUDE.md` file and can run shell commands: where to put `speak.py`, how to store the token, and a block of instructions to paste into `CLAUDE.md`.
+
+## Security
+
+Read this before you let another machine send to the app.
+
+- **By default the server listens on `127.0.0.1` only**, so nothing outside this PC can reach it. To accept messages from another machine, set `ws_host` in `settings.json` to the address of a private network interface (for example your VPN or Tailscale address), or to `0.0.0.0` for all interfaces, and restart.
+- **`0.0.0.0` exposes the port to your whole LAN**, and to anything else that can route to the PC. Prefer binding to a VPN address. Do not forward the port from your router, and do not put it on the public internet.
+- **Traffic is not encrypted** (`http://` and `ws://`). The token and every message travel in clear text. Use it on the same machine, or inside an encrypted tunnel such as WireGuard, Tailscale or SSH port forwarding.
+- **The token is the only protection.** Anyone who has it can make your PC speak arbitrary text and spend your Fish Audio credits. Keep it out of chat logs, screenshots and repositories. If it leaks, set `ws_token` to `""` and restart to generate a new one.
+- **Send the token in the `Authorization` header.** `?token=` in the address also works, but addresses tend to end up in shell history and proxy logs.
+- **`settings.json` and `fish.env` hold secrets** and `history.json`, `queue\`, `done\`, `cache\` and `logs\` hold everything that was said. They are in `.gitignore`; keep it that way.
+- **Message text is sent to Fish Audio**, a third party. Do not send anything you would not send to them.
+- Windows may ask whether to allow Python through the firewall the first time the app listens on a non-local address. Allow it only on private networks.
+
+## Files
+
+| File | Role |
+|---|---|
+| `app.py` | Window, tag editor, single-instance check |
+| `engine.py` | Queue, Fish Audio request, playback, settings, history |
+| `ws_server.py` | HTTP and WebSocket server (aiohttp) |
+| `recv_text.py` | Puts JSON from standard input into `queue\` |
+| `client/speak.py` | Sender command, standard library only |
+| `install_task.ps1` | Registers the logon task |
+| `settings.example.json`, `fish.env.example` | Samples; the real files are created locally and not committed |
+| `tests/` | Unit tests |
+
+Playback converts the audio to WAV with ffmpeg and plays it through the Windows MCI API, which is what allows volume changes and stopping in the middle of a message.
+
+## Tests
+
+```powershell
+.venv\Scripts\python -m unittest discover tests -v
+```
+
+The tests replace Fish Audio and the audio player with fakes: they make no sound, call no API and need no key. The server and client tests listen on a free port on `127.0.0.1`. The MP3 tests need ffmpeg and are skipped without it.
+
+## Limitations
+
+- Windows only.
+- The window is in Japanese only.
+- One voice service (Fish Audio).
+
+## License
+
+No license is granted. All rights reserved. You may read the code, but this repository does not give you permission to copy, modify or redistribute it.
