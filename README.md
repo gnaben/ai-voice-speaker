@@ -6,6 +6,12 @@
 
 A small desktop app for Windows and macOS that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
 
+![How it works: an AI agent sends text with a tag; yomiage-tagvoice passes only the checked tags to Fish Audio, and the audio plays on the PC speakers](docs/images/diagram-en.png)
+
+[![Demo video: a chat with an agent on the left, the app speaking each reply on the right](docs/images/demo-thumb.jpg)](docs/images/demo.mp4)
+
+*▶ [Watch the demo (29 seconds, with sound)](docs/images/demo.mp4). It opens GitHub's player. The demo is in Japanese: the agent's replies are spoken one by one, and the reply tagged "chat" stays silent because that tag is unchecked. The chat side is a mock-up; the app window and the voice are real.*
+
 This app was called **ai-voice-speaker** until version 0.3.0, and the old repository address redirects here. Nothing under the old name is read any more: if you set it up before the rename, follow [docs/MIGRATION.md](docs/MIGRATION.md) once.
 
 ![The main window: status and switches at the top, the tag filter, voice settings, volume and buttons, and the history of spoken messages](docs/images/main-en.png)
