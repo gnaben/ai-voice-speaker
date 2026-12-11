@@ -2,6 +2,8 @@
 
 English: [README.md](README.md)
 
+> **AI エージェントへ:** まず [AGENTS.md](AGENTS.md) を読み、[エージェント向けガイド](docs/AGENT_GUIDE.ja.md) に沿ってセットアップしてください。直接 POST できる JSON の仕様も AGENTS.md にあります。
+
 AI アシスタントの発言を、PC のスピーカーで読み上げる、Windows と macOS 用の小さなデスクトップアプリです。別のマシンや VM、コンテナで動いているアシスタントが短いテキストを送ると、アプリが [Fish Audio](https://fish.audio/) で音声にして、この PC で鳴らします。
 
 - テキストは HTTP、WebSocket、フォルダ監視の3通りで受け取れます
@@ -152,7 +154,7 @@ curl -s http://HOST:8765/speak \
   -d '{"text": "デプロイが終わりました。", "category": "report"}'
 ```
 
-応答は `{"ok": true, "id": "..."}` です。失敗のときは `{"ok": false, "error": "..."}` で、ステータスは 400（メッセージの形が違う）、401（トークンが違う）、413（64KB を超えた）のどれかです。
+応答は `{"ok": true, "id": "..."}` です。失敗のときは `{"ok": false, "error": "..."}` で、ステータスは 400（メッセージの形が違う）、401（トークンが違う）、413（64KB を超えた）のどれかです。 正確な仕様と、Python・JavaScript の例は [AGENTS.md](AGENTS.md#message-format-for-sending-directly) にあります（英語）。
 
 [`client/speak.py`](client/speak.py) は、これをコマンドにしたものです。Python の標準ライブラリだけで動くので、このファイル1つを送信側のマシンに置けば使えます。
 
@@ -299,9 +301,14 @@ powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 
 タスクスケジューラに `YomiageTagvoice` というタスクを登録し、ログオン時に最小化で起動します。2つ目のアプリはすぐ終了するので、二重に起動しても害はありません。ウィンドウを閉じるとアプリは終了します。動かし続けるなら最小化してください。
 
-## AI アシスタントから使う（Muse など）
+## AI エージェントから使う
 
-[docs/MUSE.ja.md](docs/MUSE.ja.md) に、`CLAUDE.md` に従って動き、シェルのコマンドを実行できるアシスタントをつなぐ手順をまとめています。`speak.py` の置き場所、トークンのしまい方、`CLAUDE.md` に貼る指示文があります。
+シェルのコマンドを実行できるか、HTTP のリクエストを送れるエージェントなら、どれでも使えます。Claude Code、Codex、Antigravity、Cursor、Gemini CLI、Muse、自作のスクリプトなどです。
+
+- [AGENTS.md](AGENTS.md) は、エージェント向けの入り口です（英語）。アプリの概要、エージェントが守ること、POST するリクエストの正確な形が書いてあります。
+- [docs/AGENT_GUIDE.ja.md](docs/AGENT_GUIDE.ja.md) は、つなぐ手順です。`speak.py` の置き場所、トークンのしまい方、エージェントの指示ファイルに貼るブロックがあります。同じブロックを、`CLAUDE.md`、`AGENTS.md`、`GEMINI.md`、Cursor のルールファイル、システムプロンプトのどれにも貼れます。
+
+いちばん手早いのは、エージェントにこのリポジトリのアドレスを渡して、自分でつなぐよう頼むことです。
 
 ## セキュリティ
 
@@ -329,7 +336,8 @@ powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 | `install_task.ps1` | Windows: ログオン時に起動するタスクを登録する |
 | `install_launchagent.sh` | macOS: LaunchAgent を登録する（未検証） |
 | `settings.example.json`、`fish.env.example` | サンプル。本物のファイルは手元で作られ、コミットされません |
-| `docs/` | AI アシスタント向けの導入ガイドと、このページの画面写真 |
+| `AGENTS.md` | AI エージェント向けの入り口と、メッセージの形式（英語） |
+| `docs/` | AI エージェント向けの導入ガイドと、このページの画面写真 |
 | `tests/` | 単体テスト |
 
 再生は、音声を ffmpeg で WAV に直してから鳴らします。Windows では MCI を使っていて、再生中に音量を変えたり途中で止めたりできるのはこのためです。macOS では `afplay` で鳴らします。

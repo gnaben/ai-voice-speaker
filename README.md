@@ -2,6 +2,8 @@
 
 日本語版: [README.ja.md](README.ja.md)
 
+> **To AI agents:** read [AGENTS.md](AGENTS.md) first, then follow the [agent guide](docs/AGENT_GUIDE.md) to set this up. AGENTS.md also has the exact JSON you can POST directly.
+
 A small desktop app for Windows and macOS that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
 
 This app was called **ai-voice-speaker** until version 0.3.0. The old repository address redirects here. The sender command still accepts the old setting names (`AI_VOICE_SPEAKER_URL`, `AI_VOICE_SPEAKER_TOKEN`, `~/.config/ai-voice-speaker/config.json`). If you registered the autostart under the old name, remove it (task `AiVoiceSpeaker` on Windows, `com.ai-voice-speaker.app` on macOS) and run the install script again.
@@ -152,7 +154,7 @@ curl -s http://HOST:8765/speak \
   -d '{"text": "Deployment finished.", "category": "report"}'
 ```
 
-The reply is `{"ok": true, "id": "..."}`, or `{"ok": false, "error": "..."}` with status 400 (bad message), 401 (bad token) or 413 (over 64 KB).
+The reply is `{"ok": true, "id": "..."}`, or `{"ok": false, "error": "..."}` with status 400 (bad message), 401 (bad token) or 413 (over 64 KB). The full specification, with Python and JavaScript examples, is in [AGENTS.md](AGENTS.md#message-format-for-sending-directly).
 
 [`client/speak.py`](client/speak.py) wraps this in a command. It needs only the Python standard library, so you can copy that one file to the sending machine:
 
@@ -299,9 +301,14 @@ powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 
 This registers a Task Scheduler task named `YomiageTagvoice` that starts the app minimized when you log on. A second copy of the app exits immediately, so starting it twice is harmless. Closing the window quits the app; minimize it to keep it running.
 
-## Using it from an AI assistant (Muse and others)
+## Using it from an AI agent
 
-[docs/MUSE.md](docs/MUSE.md) is a step-by-step guide for hooking up an assistant that follows a `CLAUDE.md` file and can run shell commands: where to put `speak.py`, how to store the token, and a block of instructions to paste into `CLAUDE.md`.
+Any agent that can run a shell command or make an HTTP request can use this app: Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Muse, or a script of your own.
+
+- [AGENTS.md](AGENTS.md) is the entry point for agents. It says what the app is, what an agent must and must not do, and gives the exact request to POST.
+- [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md) is the step-by-step setup: where to put `speak.py`, how to store the token, and a block of instructions to paste into the agent's instruction file. The same block works in `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, a Cursor rules file or a system prompt.
+
+The quickest way to set it up is to give your agent this repository's address and ask it to connect itself.
 
 ## Security
 
@@ -329,7 +336,8 @@ Read this before you let another machine send to the app.
 | `install_task.ps1` | Windows: registers the logon task |
 | `install_launchagent.sh` | macOS: registers the LaunchAgent (untested) |
 | `settings.example.json`, `fish.env.example` | Samples; the real files are created locally and not committed |
-| `docs/` | Guide for AI assistants, and the screenshots used on this page |
+| `AGENTS.md` | Entry point for AI agents, with the message format |
+| `docs/` | Setup guide for AI agents, and the screenshots used on this page |
 | `tests/` | Unit tests |
 
 Playback converts the audio to WAV with ffmpeg. On Windows it is played through the MCI API, which is what allows volume changes and stopping in the middle of a message. On macOS it is played by `afplay`.
