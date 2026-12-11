@@ -4,6 +4,10 @@
 
 A small Windows desktop app that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
 
+![The main window: status and switches at the top, the tag filter, voice settings, volume and buttons, and the history of spoken messages](docs/images/main-en.png)
+
+*The main window. Everything in the screenshots on this page is made-up sample data: the voice field is empty and the sender addresses are documentation examples (192.0.2.x).*
+
 - Receives text over HTTP, WebSocket, or a watched folder
 - Tags on each message (report, chat, question, alert, ...) and a filter for which tags are spoken
 - Volume, stop, clear queue, history with replay
@@ -128,6 +132,10 @@ The default tags are `report`, `chat`, `question`, `alert` and `other`. Press **
 
 `other` is the catch-all: a message with no `category`, an unknown key or a deleted tag is treated as `other`. It can be renamed but not deleted.
 
+![The tag editor: a list of keys and display names, with fields and buttons to add, rename, delete and reorder](docs/images/tags-en.png)
+
+In the editor, select a row to load it into the fields below. **Add** creates a tag from the Key and Display name fields, **Rename** changes the display name of the selected tag, **Delete** removes it, and ↑ ↓ change the order in which the checkboxes appear. Every change is saved at once and the main window follows; messages already in the history keep their tag.
+
 Tags are stored in `settings.json` under `category_labels`; the on/off state of the filter is under `categories`.
 
 ## Language
@@ -145,6 +153,31 @@ What does not change with the language:
 All strings are in `i18n.py`, one entry per string with both languages side by side. To change the default language, edit `DEFAULT_LANGUAGE` in `engine.py`.
 
 ## The window
+
+From top to bottom:
+
+1. **Status line.** What the app is doing now (Idle, Generating, Playing) and how many messages are waiting. On the right are the two switches, **Speech on** and **Hold messages while off**, and the **Language** drop-down.
+2. **Tag filter.** One checkbox per tag; an unticked tag is not spoken. The drop-down on the left holds ready-made combinations ("All", "Report only", "All but Chat", "None (mute all)", ...) built from your current tags, and shows "Custom" when the checkboxes match none of them.
+3. **Voice.** The model and the voice used for messages that do not name their own. A change applies from the next message; audio already generated is not redone.
+4. **Volume and buttons.** The slider also changes audio that is playing right now. **Stop** ends the current message only; **Clear queue** discards everything that is waiting.
+5. **History.** The newest message is at the top. Each row shows when it arrived, its tag, how it arrived, who sent it, the model that was actually used and what became of it. Messages that were not spoken (filtered out, discarded while speech was off, failed) are listed too, so nothing disappears silently.
+6. **Text box.** The full original text of the selected row, with acting tags and line breaks as they were sent.
+7. **Server line.** The port the server listens on and the number of open WebSocket connections, or the reason if it could not start.
+
+### History and its right-click menu
+
+![Right-clicking a history row opens a menu: Replay, Replay with another model, Copy text, Export as MP3](docs/images/menu-en.png)
+
+Right-click a row (or select it and use the buttons above the list):
+
+- **Replay** plays the stored audio again without calling Fish Audio. Double-clicking the row does the same. If the row was never spoken (for example "Filtered out"), it is generated now.
+- **Replay with another model** uses the model in the "Replay selected with another model" box. If audio for the same text, voice and model is already cached it is reused; otherwise it is generated and a new row marked "(regenerated)" is added, so you can compare models side by side.
+- **Copy text** puts the original text on the clipboard, acting tags included.
+- **Export as MP3…** converts the cached audio to MP3 and asks where to save it. The suggested file name contains the date, time, tag and model. The item is greyed out when the audio is no longer cached (only the newest 50 are kept); replay the row once to create it again.
+
+In the Model column, "(requested)" marks a model the sender asked for in the message, and "(regenerated)" a row made by replaying with another model.
+
+### All controls
 
 | Control | What it does |
 |---|---|
@@ -172,6 +205,8 @@ Status values in the history: Waiting, Generating, Playing, Played, Stopped, Fai
 ## Writing text in the app
 
 Press **Write and speak…** to open a small window where you can type any text and have it generated and played on the spot. It is handy for trying a voice or hearing what a tag does.
+
+![The writing window: a text box, buttons that insert acting tags, buttons that wrap the selection, and tag and model drop-downs](docs/images/compose-en.png)
 
 - The text box takes several lines. Choose a tag and a model (pick from the drop-down or type a name), then press **Generate and play**, or Ctrl+Enter.
 - The **Acting tags** buttons insert a bracket tag such as `[cheerfully]` at the cursor. The buttons differ by language (`[明るく]` and so on in Japanese), because the tag is part of the text that is read. The **Wrap** buttons wrap the selected text in a pair such as `<soft>...</soft>`; with nothing selected they insert an empty pair and put the cursor inside. Change the buttons by editing `ACTING_TAGS` in `i18n.py` and `WRAP_TAGS` in `app.py`.
@@ -233,6 +268,7 @@ Read this before you let another machine send to the app.
 | `client/speak.py` | Sender command, standard library only |
 | `install_task.ps1` | Registers the logon task |
 | `settings.example.json`, `fish.env.example` | Samples; the real files are created locally and not committed |
+| `docs/` | Guide for AI assistants, and the screenshots used on this page |
 | `tests/` | Unit tests |
 
 Playback converts the audio to WAV with ffmpeg and plays it through the Windows MCI API, which is what allows volume changes and stopping in the middle of a message.
