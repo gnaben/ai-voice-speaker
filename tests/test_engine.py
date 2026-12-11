@@ -606,6 +606,50 @@ class EngineTest(unittest.TestCase):
                 os.environ["FISH_API_KEY"] = old_env
             eng.FISH_ENV = old_path
 
+    def test_compose_generates_plays_and_is_kept_in_history_and_cache(self):
+        entry_id = self.engine.compose("  [明るく] 自分で書いた文。\n二行目。  ", "chat")
+        self.drain()
+        h = self.engine.history[-1]
+        self.assertEqual(h["id"], entry_id)
+        self.assertEqual(self.spoken, ["[明るく] 自分で書いた文。 二行目。"])
+        self.assertEqual(h["text"], "[明るく] 自分で書いた文。\n二行目。")  # 履歴は原文（改行も）
+        self.assertEqual((h["category"], h["source"], h["ip"], h["status"]), ("chat", "app", None, "再生済み"))
+        self.assertEqual((h["model"], h["req_model"]), ("drama-3", None))
+        self.assertTrue(os.path.exists(os.path.join(self.engine.cache_dir, h["audio"])))
+        self.engine.replay(entry_id)  # 履歴からの再生はキャッシュを使う
+        self.drain()
+        self.assertEqual((len(self.spoken), len(self.played)), (1, 2))
+
+    def test_compose_plays_even_when_speech_is_off_or_tag_is_filtered(self):
+        self.engine.update_settings(enabled=False, categories={"chat": False})
+        self.engine.compose("OFF でも鳴らす", "chat")
+        self.drain()
+        self.assertEqual(self.spoken, ["OFF でも鳴らす"])
+        self.assertEqual(self.engine.history[-1]["status"], "再生済み")
+
+    def test_compose_with_model_and_unknown_category(self):
+        self.engine.compose("モデルを選ぶ", "no-such-tag", " s3-pro ")
+        self.drain()
+        h = self.engine.history[-1]
+        self.assertEqual((h["category"], h["model"], h["req_model"]), ("other", "s3-pro", "s3-pro"))
+        self.assertEqual(self.engine.settings["tts_model"], "drama-3")
+
+    def test_compose_rejects_empty_text(self):
+        for bad in ("", "  \n ", None):
+            with self.assertRaises(ValueError):
+                self.engine.compose(bad)
+        self.assertEqual(self.engine.history, [])
+
+    def test_sender_cannot_claim_to_be_the_app(self):
+        self.put("a.json", raw='{"text": "なりすまし", "source": "app"}', age=5)
+        self.engine.enqueue({"text": "なりすまし2", "source": "app"}, "198.51.100.7")
+        self.drain()
+        self.assertEqual([h["source"] for h in self.engine.history], ["folder", "ws"])
+
+    def test_version_is_defined_in_one_place(self):
+        self.assertRegex(eng.VERSION, r"^\d+\.\d+\.\d+$")
+        self.assertEqual(eng.APP_TITLE, f"{eng.APP_NAME} v{eng.VERSION}")
+
     def test_clean_for_speech(self):
         self.assertEqual(
             eng.clean_for_speech("[明るく] **完了**です https://example.com/x 🎉"),

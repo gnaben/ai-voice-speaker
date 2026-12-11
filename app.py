@@ -34,6 +34,13 @@ def build_presets(labels):
 
 
 CUSTOM = "カスタム"
+# 「文章を作って再生」の挿入ボタン。演技タグはカーソルの位置に入る。
+ACTING_TAGS = [
+    "[明るく]", "[嬉しそうに]", "[優しく]", "[真剣に]", "[驚いて]", "[悲しそうに]",
+    "[怒って]", "[ささやいて]", "[くすくす笑って]", "[ため息をついて]",
+]
+# 囲むタグは、選んだ範囲を囲む（選んでいなければ空の対を入れて、間にカーソルを置く）。
+WRAP_TAGS = [("<soft>", "</soft>"), ("<slow>", "</slow>"), ("<whisper>", "</whisper>")]
 # 生成モデルのプルダウンに出す候補（モデル名, 補足）。ここに無い名前も欄に直接書ける。
 MODEL_PRESETS = [
     ("drama-3", "既定・演技指示対応"),
@@ -58,7 +65,7 @@ class App:
         self.engine = engine
         self.ws = ws
         s = engine.settings
-        root.title("AI Voice Speaker")
+        root.title(eng.APP_TITLE)
         root.geometry("1040x690")
         root.minsize(520, 400)
 
@@ -122,6 +129,8 @@ class App:
         ttk.Button(ctl, text="キュー全クリア", command=engine.clear_queue).pack(side="right")
         ttk.Button(ctl, text="停止", command=engine.stop_playback).pack(side="right", padx=4)
         ttk.Button(ctl, text="選んだ履歴を再生", command=self.on_replay).pack(side="right")
+        ttk.Button(ctl, text="文章を作って再生…", command=self.open_composer).pack(side="right", padx=4)
+        self.composer = None
 
         regen = ttk.Frame(root, padding=(8, 0, 8, 8))
         regen.pack(fill="x")
@@ -195,6 +204,12 @@ class App:
             ).grid(row=i // 5, column=i % 5, sticky="w", padx=(0, 12))
         self.sync_preset()
 
+    def open_composer(self):
+        if self.composer is not None and self.composer.win.winfo_exists():
+            self.composer.win.lift()
+            return
+        self.composer = Composer(self.root, self.engine)
+
     def open_tag_editor(self):
         if self.tag_editor is not None and self.tag_editor.win.winfo_exists():
             self.tag_editor.win.lift()
@@ -261,6 +276,8 @@ class App:
         self.refresh_history()
         if self.tag_editor is not None and self.tag_editor.win.winfo_exists():
             self.tag_editor.reload()
+        if self.composer is not None and self.composer.win.winfo_exists():
+            self.composer.reload_categories()
         self.volume.set(s["volume"])
         self.vol_label.config(text=str(s["volume"]))
         self.model.set(s["tts_model"])
@@ -385,7 +402,8 @@ class App:
                     h["time"], self.engine.category_label(h["category"]),
                     # source が無いのは、この列ができる前の履歴。経路は分からないので「—」
                     eng.SOURCE_LABELS.get(h.get("source"), "—"),
-                    h.get("ip") or eng.UNKNOWN_IP,
+                    # アプリの画面で書いた文章には送信元が無い
+                    h.get("ip") or ("—" if h.get("source") == "app" else eng.UNKNOWN_IP),
                     # 生成していないもの（除外・破棄）と、この列ができる前の履歴は「—」
                     self.model_label(h),
                     h["status"], # 原文をそのまま全文（<whisper> などのタグも）。1行の欄なので改行だけ空白にする
@@ -431,6 +449,119 @@ class App:
             self.ws.stop()
         self.engine.shutdown()
         self.root.destroy()
+
+
+class Composer:
+    """好きな文章を書いて、その場で生成・再生する小窓。閉じるまで開いたままにできる。"""
+
+    def __init__(self, parent, engine):
+        self.engine = engine
+        self.win = tk.Toplevel(parent)
+        self.win.title("文章を作って再生")
+        self.win.geometry("680x420")
+        self.win.minsize(520, 320)
+        frame = ttk.Frame(self.win, padding=8)
+        frame.pack(fill="both", expand=True)
+
+        # 下の段から先に置く（窓を縮めても、ボタンが隠れないように）
+        row = ttk.Frame(frame)
+        row.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Label(row, text="カテゴリ").pack(side="left")
+        self.category = tk.StringVar()
+        self.category_combo = ttk.Combobox(row, textvariable=self.category, state="readonly", width=14)
+        self.category_combo.pack(side="left", padx=(4, 10))
+        ttk.Label(row, text="モデル").pack(side="left")
+        self.model = tk.StringVar(value=engine.settings["tts_model"])
+        self.model_combo = ttk.Combobox(row, textvariable=self.model, width=16, values=MODEL_LABELS)
+        self.model_combo.pack(side="left", padx=(4, 10))
+        self.model_combo.bind("<<ComboboxSelected>>", self.on_model_selected)
+        ttk.Button(row, text="生成して再生", command=self.speak).pack(side="left")
+        ttk.Button(row, text="停止", command=engine.stop_playback).pack(side="left", padx=4)
+        ttk.Button(row, text="クリア", command=self.clear).pack(side="left")
+        self.note = ttk.Label(frame, text="Ctrl+Enter でも再生できます", foreground="#555555")
+        self.note.pack(side="bottom", fill="x", pady=(6, 0))
+
+        wraps = ttk.Frame(frame)
+        wraps.pack(side="bottom", fill="x", pady=(4, 0))
+        ttk.Label(wraps, text="囲む:").pack(side="left")
+        for opening, closing in WRAP_TAGS:
+            ttk.Button(
+                wraps, text=f"{opening}…{closing}", command=lambda o=opening, c=closing: self.wrap(o, c)
+            ).pack(side="left", padx=(4, 0))
+        tags = ttk.Frame(frame)
+        tags.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Label(tags, text="演技タグ:").grid(row=0, column=0, sticky="w")
+        for i, tag in enumerate(ACTING_TAGS):
+            ttk.Button(tags, text=tag, command=lambda t=tag: self.insert(t)).grid(
+                row=i // 5, column=1 + i % 5, sticky="w", padx=(4, 0), pady=1
+            )
+
+        box = ttk.Frame(frame)
+        box.pack(side="top", fill="both", expand=True)
+        sb = ttk.Scrollbar(box)
+        sb.pack(side="right", fill="y")
+        self.text = tk.Text(box, height=8, wrap="char", undo=True, font=("Yu Gothic UI", 11),
+                            yscrollcommand=sb.set)
+        self.text.pack(side="left", fill="both", expand=True)
+        sb.config(command=self.text.yview)
+        self.text.bind("<Control-Return>", lambda e: (self.speak(), "break")[1])
+        self.reload_categories()
+        self.text.focus_set()
+
+    def reload_categories(self):
+        """タグの一覧が変わったら、カテゴリの候補を作り直す（選んでいたものは保つ）。"""
+        labels = self.engine.settings["category_labels"]
+        self.keys = list(labels)
+        current = self.category_key()
+        self.category_combo.config(values=[labels[k] for k in self.keys])
+        if current not in labels:
+            current = eng.FALLBACK_CATEGORY
+        self.category.set(labels[current])
+        self._category_key = current
+
+    def category_key(self):
+        i = self.category_combo.current()
+        if i >= 0 and i < len(getattr(self, "keys", [])):
+            self._category_key = self.keys[i]
+        return getattr(self, "_category_key", eng.FALLBACK_CATEGORY)
+
+    def on_model_selected(self, _event=None):
+        i = self.model_combo.current()
+        if i >= 0:  # 補足を外したモデル名だけを欄に入れる
+            self.model.set(MODEL_PRESETS[i][0])
+            self.model_combo.selection_clear()
+
+    def insert(self, tag):
+        self.text.insert("insert", tag)
+        self.text.focus_set()
+
+    def wrap(self, opening, closing):
+        try:
+            first, last = self.text.index("sel.first"), self.text.index("sel.last")
+        except tk.TclError:  # 何も選んでいない: 空の対を入れて、間にカーソルを置く
+            self.text.insert("insert", opening + closing)
+            self.text.mark_set("insert", f"insert-{len(closing)}c")
+        else:
+            self.text.insert(last, closing)
+            self.text.insert(first, opening)
+        self.text.focus_set()
+
+    def clear(self):
+        self.text.delete("1.0", "end")
+        self.note.config(text="")
+        self.text.focus_set()
+
+    def speak(self):
+        text = self.text.get("1.0", "end-1c")
+        model = self.model.get().strip()
+        if model == self.engine.settings["tts_model"]:
+            model = None  # 設定と同じなら、指定なしとして扱う
+        try:
+            self.engine.compose(text, self.category_key(), model)
+        except ValueError as e:
+            self.note.config(text=str(e), foreground="#b00020")
+            return
+        self.note.config(text="送りました。進み具合は本体の画面の履歴に出ます", foreground="#555555")
 
 
 class TagEditor:
@@ -574,7 +705,7 @@ def main():
     engine.start()
     if ws is not None:
         ws.start()
-    eng.log(eng.BASE, "app started")
+    eng.log(eng.BASE, f"app started ({eng.APP_TITLE})")
     root.mainloop()
     eng.log(eng.BASE, "app exited")
     return 0

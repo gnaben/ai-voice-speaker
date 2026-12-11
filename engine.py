@@ -18,6 +18,11 @@ import urllib.request
 import uuid
 from datetime import datetime
 
+# アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
+APP_NAME = "ai-voice-speaker"
+VERSION = "0.1.0"
+APP_TITLE = f"{APP_NAME} v{VERSION}"
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 # Fish Audio の API キーの置き場所。環境変数 FISH_API_KEY があればそちらを優先する。
 FISH_ENV = os.path.join(BASE, "fish.env")
@@ -41,7 +46,8 @@ CATEGORY_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 # どの入り口から来たか。キューに置く時点で JSON の "source" に書く。
 # 無い・知らない値はフォルダに直接置かれたものとして "folder" 扱い。
 SOURCES = ["ws", "http", "folder"]
-SOURCE_LABELS = {"ws": "WebSocket", "http": "HTTP", "folder": "フォルダ(SSH)"}
+# "app" はアプリの画面で書いた文章。外から送られてくるメッセージでは名乗れない。
+SOURCE_LABELS = {"ws": "WebSocket", "http": "HTTP", "folder": "フォルダ(SSH)", "app": "アプリ内"}
 UNKNOWN_IP = "不明"
 EXPIRE_SEC = 15 * 60
 
@@ -405,6 +411,23 @@ class Engine:
     def replay(self, entry_id):
         self._replays.put(entry_id)
 
+    def compose(self, text, category=None, model=None):
+        """アプリの画面で書いた文章を生成して再生する。履歴の id を返す。だめなら ValueError。
+
+        自分で押して鳴らすものなので、発話 OFF やフィルタには関係なく鳴らす。
+        履歴とキャッシュには、外から届いたものと同じように残る。
+        """
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("文章が空です")
+        if category not in self.settings["category_labels"]:
+            category = FALLBACK_CATEGORY
+        entry = self._add_history(
+            text.strip(), category, "待ち", "app", req_model=optional_name(model)
+        )
+        log(self.base, f"composed [{category}] {entry['text'][:40]!r}")
+        self._replays.put(entry["id"])
+        return entry["id"]
+
     def replay_with_model(self, entry_id, model):
         """履歴の1件を、モデルを変えて再生する。
 
@@ -495,9 +518,11 @@ class Engine:
 
     def _add_history(self, text, category, status, source, ip=None, audio=None,
                      req_model=None, req_voice=None):
-        self._seq += 1
+        with self.lock:  # 画面のスレッドからも呼ばれるので、番号は鍵の中で進める
+            self._seq += 1
+            seq = self._seq
         entry = {
-            "id": f"{int(time.time() * 1000)}-{self._seq}",
+            "id": f"{int(time.time() * 1000)}-{seq}",
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "category": category,
             "source": source,
@@ -554,7 +579,8 @@ class Engine:
                 return True
             entry = next((h for h in self.history if h["id"] == entry_id), None)
             if entry:
-                log(self.base, f"replay [{entry['category']}] {entry['text'][:40]!r}")
+                if entry["status"] != "待ち":  # 「待ち」は画面で書いたばかりの文章（compose）
+                    log(self.base, f"replay [{entry['category']}] {entry['text'][:40]!r}")
                 self._speak(entry)
             return True
 
