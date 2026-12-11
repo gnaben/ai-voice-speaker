@@ -1,4 +1,4 @@
-"""AI Voice Speaker の中身（GUI なし）。
+"""yomiage-tagvoice の中身（GUI なし）。
 
 queue\\ の JSON を監視し、Fish Audio で音声を作って PC スピーカーで鳴らす。
 GUI からは Engine のメソッドを呼び、Engine.events（queue.Queue）で変化を受け取る。
@@ -26,12 +26,12 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 
 # ==== ここから: この置き場所ごとに変えてよい値 ====
 # アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
-APP_NAME = "ai-voice-speaker"
-VERSION = "0.3.0"
+APP_NAME = "yomiage-tagvoice"
+VERSION = "0.4.0"
 # 二重起動を見つけるための名前（Windows）、MP3 の既定ファイル名の頭、再生に使う内部の名前（Windows）
-MUTEX_NAME = "Local\\AiVoiceSpeaker"
+MUTEX_NAME = "Local\\YomiageTagvoice"
 EXPORT_PREFIX = "voice"
-MCI_ALIAS = "aivoicespeaker"
+MCI_ALIAS = "yomiagetagvoice"
 # Fish Audio の API キーの置き場所。環境変数 FISH_API_KEY があればそちらを優先する。
 FISH_ENV = os.path.join(BASE, "fish.env")
 # 既定の声（Fish Audio の reference_id）。空なら reference_id を送らず、Fish 側の既定の声になる。

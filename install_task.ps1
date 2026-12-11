@@ -1,6 +1,6 @@
-# Registers a Task Scheduler task "AiVoiceSpeaker" that starts the app (minimized) when you log on.
+# Registers a Task Scheduler task "YomiageTagvoice" that starts the app (minimized) when you log on.
 # Run from the app folder:   powershell -ExecutionPolicy Bypass -File .\install_task.ps1
-# Remove it again with:      Unregister-ScheduledTask -TaskName AiVoiceSpeaker -Confirm:$false
+# Remove it again with:      Unregister-ScheduledTask -TaskName YomiageTagvoice -Confirm:$false
 $ErrorActionPreference = 'Stop'
 
 # Use the virtual environment in this folder if there is one, otherwise pythonw.exe from PATH.
@@ -17,6 +17,6 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 
-Register-ScheduledTask -TaskName 'AiVoiceSpeaker' -Action $action -Trigger $trigger `
+Register-ScheduledTask -TaskName 'YomiageTagvoice' -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings -Force | Out-Null
-Get-ScheduledTask -TaskName 'AiVoiceSpeaker' | Format-List TaskName, State
+Get-ScheduledTask -TaskName 'YomiageTagvoice' | Format-List TaskName, State

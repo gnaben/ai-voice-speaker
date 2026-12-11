@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send one line of text to AI Voice Speaker so it is spoken on the PC that runs the app.
+"""Send one line of text to yomiage-tagvoice so it is spoken on the PC that runs the app.
 
 Standard library only (Python 3.8+), so it can be dropped onto any machine.
 
@@ -11,8 +11,8 @@ Usage:
 
 Where to send and the shared token come from, in this order:
     1. --url / --token options
-    2. environment variables AI_VOICE_SPEAKER_URL / AI_VOICE_SPEAKER_TOKEN
-    3. ~/.config/ai-voice-speaker/config.json   {"url": "http://host:8765", "token": "..."}
+    2. environment variables YOMIAGE_TAGVOICE_URL / YOMIAGE_TAGVOICE_TOKEN
+    3. ~/.config/yomiage-tagvoice/config.json   {"url": "http://host:8765", "token": "..."}
 
 Exit status: 0 when the app accepted the text, 1 otherwise. With --quiet nothing is
 printed and the exit status is always 0, so a failed send never disturbs the caller.
@@ -25,16 +25,27 @@ import time
 import urllib.error
 import urllib.request
 
-CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "ai-voice-speaker", "config.json")
+CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "yomiage-tagvoice", "config.json")
+# The app used to be called ai-voice-speaker. Settings under the old names are still read.
+OLD_CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "ai-voice-speaker", "config.json")
+OLD_ENV_PREFIX = "AI_VOICE_SPEAKER_"
+
+
+def env(name):
+    """YOMIAGE_TAGVOICE_<name>, or the variable under the old name."""
+    return os.environ.get("YOMIAGE_TAGVOICE_" + name) or os.environ.get(OLD_ENV_PREFIX + name)
 
 
 def load_config():
-    try:
-        with open(CONFIG_PATH, encoding="utf-8") as f:
-            cfg = json.load(f)
-        return cfg if isinstance(cfg, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    for path in (CONFIG_PATH, OLD_CONFIG_PATH):
+        try:
+            with open(path, encoding="utf-8") as f:
+                cfg = json.load(f)
+            if isinstance(cfg, dict):
+                return cfg
+        except (OSError, ValueError):
+            pass
+    return {}
 
 
 def send(url, token, message, timeout=5.0):
@@ -56,7 +67,7 @@ def send(url, token, message, timeout=5.0):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Send text to AI Voice Speaker.")
+    p = argparse.ArgumentParser(description="Send text to yomiage-tagvoice.")
     p.add_argument("text", nargs="*", help="text to speak (read from stdin when omitted)")
     p.add_argument("-c", "--category", default="other", help="tag key, e.g. report / chat / question / alert")
     p.add_argument("-m", "--model", help="TTS model for this message only")
@@ -74,10 +85,10 @@ def main(argv=None):
         return 1
 
     cfg = load_config()
-    url = a.url or os.environ.get("AI_VOICE_SPEAKER_URL") or cfg.get("url")
-    token = a.token or os.environ.get("AI_VOICE_SPEAKER_TOKEN") or cfg.get("token")
+    url = a.url or env("URL") or cfg.get("url")
+    token = a.token or env("TOKEN") or cfg.get("token")
     if not url or not token:
-        return fail("set AI_VOICE_SPEAKER_URL and AI_VOICE_SPEAKER_TOKEN, or create " + CONFIG_PATH)
+        return fail("set YOMIAGE_TAGVOICE_URL and YOMIAGE_TAGVOICE_TOKEN, or create " + CONFIG_PATH)
     if a.text:
         text = " ".join(a.text)
     else:

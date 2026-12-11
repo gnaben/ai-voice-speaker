@@ -1,12 +1,12 @@
-# Muse から AI Voice Speaker を使う（CLAUDE.md に従うアシスタント全般）
+# Muse から yomiage-tagvoice を使う（CLAUDE.md に従うアシスタント全般）
 
 English: [MUSE.md](MUSE.md)
 
-AI アシスタントを AI Voice Speaker につなぎ、アシスタントの発言を PC のスピーカーでも読み上げるようにする手順です。Muse 向けに書いていますが、Muse 専用の部分はありません。`CLAUDE.md` の指示に従って動き、シェルのコマンドを実行できるアシスタントなら同じ手順で使えます。
+AI アシスタントを yomiage-tagvoice につなぎ、アシスタントの発言を PC のスピーカーでも読み上げるようにする手順です。Muse 向けに書いていますが、Muse 専用の部分はありません。`CLAUDE.md` の指示に従って動き、シェルのコマンドを実行できるアシスタントなら同じ手順で使えます。
 
 この手順には2台のマシンが出てきます。
 
-- **スピーカー PC**: AI Voice Speaker を動かしている、スピーカーのある Windows PC か Mac
+- **スピーカー PC**: yomiage-tagvoice を動かしている、スピーカーのある Windows PC か Mac
 - **アシスタントのマシン**: アシスタントがコマンドを実行する場所（VM、サーバー、コンテナ、または同じ PC）
 
 ## 1. アシスタントのマシンからアプリに届くようにする
@@ -22,23 +22,23 @@ AI アシスタントを AI Voice Speaker につなぎ、アシスタントの�
 [`client/speak.py`](../client/speak.py) の1ファイルを、アシスタントのマシンにコピーします。Python 3.8 以降があれば、ほかに何も要りません。
 
 ```bash
-mkdir -p ~/ai-voice-speaker ~/.config/ai-voice-speaker
-cp speak.py ~/ai-voice-speaker/speak.py
+mkdir -p ~/yomiage-tagvoice ~/.config/yomiage-tagvoice
+cp speak.py ~/yomiage-tagvoice/speak.py
 ```
 
 送り先とトークンを、自分だけが読めるファイルにしまいます。
 
 ```bash
-cat > ~/.config/ai-voice-speaker/config.json <<'EOF'
+cat > ~/.config/yomiage-tagvoice/config.json <<'EOF'
 {"url": "http://スピーカーPCのアドレス:8765", "token": "ここにトークンを貼る"}
 EOF
-chmod 600 ~/.config/ai-voice-speaker/config.json
+chmod 600 ~/.config/yomiage-tagvoice/config.json
 ```
 
 動くか確かめます。スピーカー PC から声が聞こえ、端末に `queued ...` と出れば成功です。
 
 ```bash
-python3 ~/ai-voice-speaker/speak.py -c chat "アシスタントのマシンからのテストです。"
+python3 ~/yomiage-tagvoice/speak.py -c chat "アシスタントのマシンからのテストです。"
 ```
 
 `could not reach the app` と出たら、アドレスかポートかネットワークが違います。`unauthorized` と出たら、トークンが違います。
@@ -48,11 +48,11 @@ python3 ~/ai-voice-speaker/speak.py -c chat "アシスタントのマシンか�
 下のブロックを、アシスタントの `CLAUDE.md` に貼ります。タグの一覧は、アプリに登録してあるタグに合わせて直してください。
 
 ```markdown
-## 返信の読み上げ（AI Voice Speaker）
+## 返信の読み上げ（yomiage-tagvoice）
 
 ユーザーへの返信を書いたら、その内容を話し言葉にして、ユーザーの PC のスピーカーにも送る。
 
-    python3 ~/ai-voice-speaker/speak.py -q -c <タグ> <<'SPEAK'
+    python3 ~/yomiage-tagvoice/speak.py -q -c <タグ> <<'SPEAK'
     <読み上げる文>
     SPEAK
 
@@ -69,7 +69,7 @@ python3 ~/ai-voice-speaker/speak.py -c chat "アシスタントのマシンか�
   - `chat`: ふだんの会話
   - `other`: そのほか
 - 感情を込めたいときは、文の頭に `[明るく]` や `[ささやいて]` のような角括弧のタグを付け、コマンドに `-m drama-3` を足す。使いすぎない。
-- `~/.config/ai-voice-speaker/config.json` の中身を、表示したり、ログに書いたり、返信に書いたりしない。
+- `~/.config/yomiage-tagvoice/config.json` の中身を、表示したり、ログに書いたり、返信に書いたりしない。
 ```
 
 ## 4. 必要に応じて
@@ -78,7 +78,7 @@ python3 ~/ai-voice-speaker/speak.py -c chat "アシスタントのマシンか�
 - **メッセージごとに声を変える**: `-v <reference_id>`。
 - **自分のタグを使う**: アプリの「タグを編集…」で足し、そのキーを `CLAUDE.md` のブロックに書き足します。アプリの知らないキーは `other` に入るので、両方の一覧がずれてもメッセージは失われません。
 - **複数のアシスタントで使う**: アシスタントごとにタグを分け、アプリのフィルタで聞きたいものを選びます。
-- **設定ファイルの代わりに環境変数を使う**: `AI_VOICE_SPEAKER_URL` と `AI_VOICE_SPEAKER_TOKEN` を設定します。ファイルより優先されます。
+- **設定ファイルの代わりに環境変数を使う**: `YOMIAGE_TAGVOICE_URL` と `YOMIAGE_TAGVOICE_TOKEN` を設定します。ファイルより優先されます。
 
 ## うまくいかないとき
 

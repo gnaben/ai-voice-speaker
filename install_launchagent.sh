@@ -1,12 +1,12 @@
 #!/bin/sh
 # macOS: registers a LaunchAgent that starts the app (minimized) when you log in.
 # Run from the app folder:   sh install_launchagent.sh
-# Remove it again with:      launchctl unload ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
-#                            rm ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
+# Remove it again with:      launchctl unload ~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist
+#                            rm ~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist
 # NOTE: written from Apple's documentation and not yet tried on a real Mac.
 set -eu
 
-LABEL="com.ai-voice-speaker.app"
+LABEL="com.yomiage-tagvoice.app"
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 

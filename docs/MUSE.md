@@ -1,12 +1,12 @@
-# Using AI Voice Speaker from Muse (or any assistant that follows CLAUDE.md)
+# Using yomiage-tagvoice from Muse (or any assistant that follows CLAUDE.md)
 
 日本語版: [MUSE.ja.md](MUSE.ja.md)
 
-This guide connects an AI assistant to AI Voice Speaker so that what the assistant says to you is also spoken on your PC. It is written for Muse, but nothing here is specific to it: it works for any assistant that reads a `CLAUDE.md` instruction file and can run shell commands.
+This guide connects an AI assistant to yomiage-tagvoice so that what the assistant says to you is also spoken on your PC. It is written for Muse, but nothing here is specific to it: it works for any assistant that reads a `CLAUDE.md` instruction file and can run shell commands.
 
 There are two machines in this guide:
 
-- **the speaker PC**: the Windows PC or Mac that runs AI Voice Speaker and has the speakers
+- **the speaker PC**: the Windows PC or Mac that runs yomiage-tagvoice and has the speakers
 - **the assistant's machine**: wherever the assistant runs its commands (a VM, a server, a container, or the same PC)
 
 ## 1. Let the assistant's machine reach the app
@@ -22,23 +22,23 @@ Then press トークンをコピー in the app window to copy the shared token.
 Copy the single file [`client/speak.py`](../client/speak.py) to the assistant's machine. It needs Python 3.8 or later and nothing else.
 
 ```bash
-mkdir -p ~/ai-voice-speaker ~/.config/ai-voice-speaker
-cp speak.py ~/ai-voice-speaker/speak.py
+mkdir -p ~/yomiage-tagvoice ~/.config/yomiage-tagvoice
+cp speak.py ~/yomiage-tagvoice/speak.py
 ```
 
 Store the address and token in a file only your user can read:
 
 ```bash
-cat > ~/.config/ai-voice-speaker/config.json <<'EOF'
+cat > ~/.config/yomiage-tagvoice/config.json <<'EOF'
 {"url": "http://SPEAKER-PC-ADDRESS:8765", "token": "PASTE-THE-TOKEN-HERE"}
 EOF
-chmod 600 ~/.config/ai-voice-speaker/config.json
+chmod 600 ~/.config/yomiage-tagvoice/config.json
 ```
 
 Check that it works. You should hear the sentence on the speaker PC and see `queued ...` in the terminal:
 
 ```bash
-python3 ~/ai-voice-speaker/speak.py -c chat "Hello from the assistant's machine."
+python3 ~/yomiage-tagvoice/speak.py -c chat "Hello from the assistant's machine."
 ```
 
 If it prints `could not reach the app`, the address, the port or the network is wrong. If it prints `unauthorized`, the token is wrong.
@@ -48,11 +48,11 @@ If it prints `could not reach the app`, the address, the port or the network is 
 Paste the block below into the assistant's `CLAUDE.md`. Adjust the tag list to match the tags you have in the app.
 
 ```markdown
-## Speaking replies aloud (AI Voice Speaker)
+## Speaking replies aloud (yomiage-tagvoice)
 
 After you write a reply to the user, also send a spoken version of it to the user's PC speakers:
 
-    python3 ~/ai-voice-speaker/speak.py -q -c <tag> <<'SPEAK'
+    python3 ~/yomiage-tagvoice/speak.py -q -c <tag> <<'SPEAK'
     <what to say>
     SPEAK
 
@@ -69,7 +69,7 @@ Rules:
   - `chat`: ordinary conversation
   - `other`: anything else
 - To add emotion, start a sentence with a bracket tag such as `[cheerfully]` or `[whispering]` and add `-m drama-3` to the command. Use this sparingly.
-- Never print, log or repeat the contents of `~/.config/ai-voice-speaker/config.json`.
+- Never print, log or repeat the contents of `~/.config/yomiage-tagvoice/config.json`.
 ```
 
 ## 4. Options you may want
@@ -78,7 +78,7 @@ Rules:
 - **A different voice per message**: `-v <reference_id>`.
 - **Your own tags**: add them in the app with タグを編集…, then list the keys in the `CLAUDE.md` block. A key the app does not know is filed under `other`, so nothing is lost if the two lists drift apart.
 - **Several assistants**: give each its own tag, and use the filter in the app to choose which ones you hear.
-- **Environment variables instead of the config file**: set `AI_VOICE_SPEAKER_URL` and `AI_VOICE_SPEAKER_TOKEN`. They take precedence over the file.
+- **Environment variables instead of the config file**: set `YOMIAGE_TAGVOICE_URL` and `YOMIAGE_TAGVOICE_TOKEN`. They take precedence over the file.
 
 ## Troubleshooting
 

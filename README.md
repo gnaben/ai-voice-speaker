@@ -1,8 +1,10 @@
-# AI Voice Speaker
+# yomiage-tagvoice
 
 日本語版: [README.ja.md](README.ja.md)
 
 A small desktop app for Windows and macOS that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
+
+This app was called **ai-voice-speaker** until version 0.3.0. The old repository address redirects here. The sender command still accepts the old setting names (`AI_VOICE_SPEAKER_URL`, `AI_VOICE_SPEAKER_TOKEN`, `~/.config/ai-voice-speaker/config.json`). If you registered the autostart under the old name, remove it (task `AiVoiceSpeaker` on Windows, `com.ai-voice-speaker.app` on macOS) and run the install script again.
 
 ![The main window: status and switches at the top, the tag filter, voice settings, volume and buttons, and the history of spoken messages](docs/images/main-en.png)
 
@@ -17,7 +19,7 @@ A small desktop app for Windows and macOS that speaks what your AI assistant say
 
 The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`ai-voice-speaker v0.3.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
+The version is shown in the window title (`yomiage-tagvoice v0.4.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
 
 ## Requirements
 
@@ -31,8 +33,8 @@ The version is shown in the window title (`ai-voice-speaker v0.3.0`) and in the 
 These are the steps for Windows. For a Mac, see [macOS](#macos).
 
 ```powershell
-git clone <this repository> ai-voice-speaker
-cd ai-voice-speaker
+git clone <this repository> yomiage-tagvoice
+cd yomiage-tagvoice
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 copy fish.env.example fish.env
@@ -45,8 +47,8 @@ On first start the app creates `settings.json` (including a random shared token)
 To try it, send a message from the same PC:
 
 ```powershell
-$env:AI_VOICE_SPEAKER_URL = "http://127.0.0.1:8765"
-$env:AI_VOICE_SPEAKER_TOKEN = "<token>"      # the Copy token button copies it
+$env:YOMIAGE_TAGVOICE_URL = "http://127.0.0.1:8765"
+$env:YOMIAGE_TAGVOICE_TOKEN = "<token>"      # the Copy token button copies it
 python client\speak.py -c chat "Hello. Can you hear me?"
 ```
 
@@ -58,8 +60,8 @@ The same source files run on both systems; the app checks the operating system w
 
 ```sh
 brew install ffmpeg python-tk       # python-tk only if you use Homebrew's Python
-git clone <this repository> ai-voice-speaker
-cd ai-voice-speaker
+git clone <this repository> yomiage-tagvoice
+cd yomiage-tagvoice
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp fish.env.example fish.env
@@ -70,8 +72,8 @@ nano fish.env                       # paste your key after FISH_API_KEY=
 To try it from the same Mac:
 
 ```sh
-export AI_VOICE_SPEAKER_URL="http://127.0.0.1:8765"
-export AI_VOICE_SPEAKER_TOKEN="<token>"      # the Copy token button copies it
+export YOMIAGE_TAGVOICE_URL="http://127.0.0.1:8765"
+export YOMIAGE_TAGVOICE_TOKEN="<token>"      # the Copy token button copies it
 python3 client/speak.py -c chat "Hello. Can you hear me?"
 ```
 
@@ -95,11 +97,11 @@ To start the app when you log in:
 sh install_launchagent.sh
 ```
 
-This writes `~/Library/LaunchAgents/com.ai-voice-speaker.app.plist`, pointing at the Python in `.venv` and at `app.py --minimized`, and loads it. The plist sets `PATH` to include the Homebrew folders, because programs started by `launchd` do not get your shell's `PATH`. Errors at startup go to `logs/launchagent.err.log`. To remove it:
+This writes `~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist`, pointing at the Python in `.venv` and at `app.py --minimized`, and loads it. The plist sets `PATH` to include the Homebrew folders, because programs started by `launchd` do not get your shell's `PATH`. Errors at startup go to `logs/launchagent.err.log`. To remove it:
 
 ```sh
-launchctl unload ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
-rm ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
+launchctl unload ~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist
+rm ~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist
 ```
 
 macOS may ask whether Python may accept incoming network connections the first time the app listens on a non-local address.
@@ -145,7 +147,7 @@ There are three ways in. All of them end up in the same queue.
 
 ```bash
 curl -s http://HOST:8765/speak \
-  -H "Authorization: Bearer $AI_VOICE_SPEAKER_TOKEN" \
+  -H "Authorization: Bearer $YOMIAGE_TAGVOICE_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"text": "Deployment finished.", "category": "report"}'
 ```
@@ -159,7 +161,7 @@ python3 speak.py -c question "Shall I go ahead?"
 echo "text from a pipe" | python3 speak.py -c report -m drama-3
 ```
 
-It reads the address and token from `--url` / `--token`, then the environment variables `AI_VOICE_SPEAKER_URL` / `AI_VOICE_SPEAKER_TOKEN`, then `~/.config/ai-voice-speaker/config.json`. With `-q` it prints nothing and always exits 0, so a failed send never interrupts the caller.
+It reads the address and token from `--url` / `--token`, then the environment variables `YOMIAGE_TAGVOICE_URL` / `YOMIAGE_TAGVOICE_TOKEN`, then `~/.config/yomiage-tagvoice/config.json`. With `-q` it prints nothing and always exits 0, so a failed send never interrupts the caller.
 
 ### 2. WebSocket
 
@@ -170,7 +172,7 @@ Connect to `ws://HOST:8765/` (or `/ws`) with the same `Authorization: Bearer <to
 Any `.json` file that appears in `queue\` is read. Write to a name ending in `.part` and rename when done; `.part` files are ignored. `recv_text.py` does this for JSON arriving on standard input, which is convenient over SSH:
 
 ```bash
-echo '{"text": "Hello", "category": "chat"}' | ssh windows-pc 'python C:\path\to\ai-voice-speaker\recv_text.py'
+echo '{"text": "Hello", "category": "chat"}' | ssh windows-pc 'python C:\path\to\yomiage-tagvoice\recv_text.py'
 ```
 
 ### What happens to a message
@@ -295,7 +297,7 @@ On Windows (for a Mac, see [macOS](#macos)):
 powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 ```
 
-This registers a Task Scheduler task named `AiVoiceSpeaker` that starts the app minimized when you log on. A second copy of the app exits immediately, so starting it twice is harmless. Closing the window quits the app; minimize it to keep it running.
+This registers a Task Scheduler task named `YomiageTagvoice` that starts the app minimized when you log on. A second copy of the app exits immediately, so starting it twice is harmless. Closing the window quits the app; minimize it to keep it running.
 
 ## Using it from an AI assistant (Muse and others)
 

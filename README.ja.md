@@ -1,4 +1,4 @@
-# AI Voice Speaker
+# yomiage-tagvoice
 
 English: [README.md](README.md)
 
@@ -13,7 +13,9 @@ AI アシスタントの発言を、PC のスピーカーで読み上げる、Wi
 
 画面は英語と日本語を切り替えられます（既定は英語）。[言語](#言語) を見てください。この README では、日本語にしたときの表示で説明します。
 
-バージョンは、ウィンドウのタイトル（`ai-voice-speaker v0.3.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。
+バージョンは、ウィンドウのタイトル（`yomiage-tagvoice v0.4.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。
+
+このアプリは、バージョン 0.3.0 までは **ai-voice-speaker** という名前でした。前のリポジトリのアドレスは、ここへ転送されます。送信コマンドは、前の名前の設定（`AI_VOICE_SPEAKER_URL`、`AI_VOICE_SPEAKER_TOKEN`、`~/.config/ai-voice-speaker/config.json`）も引き続き読みます。前の名前で自動起動を登録していた場合は、それを消して（Windows はタスク `AiVoiceSpeaker`、macOS は `com.ai-voice-speaker.app`）、登録のスクリプトを実行し直してください。
 
 ![メイン画面。上から、状態とスイッチ、カテゴリフィルタ、音声の設定、音量とボタン、読み上げた履歴](docs/images/main-ja.png)
 
@@ -31,8 +33,8 @@ AI アシスタントの発言を、PC のスピーカーで読み上げる、Wi
 Windows の手順です。Mac は [macOS](#macos) を見てください。
 
 ```powershell
-git clone <このリポジトリ> ai-voice-speaker
-cd ai-voice-speaker
+git clone <このリポジトリ> yomiage-tagvoice
+cd yomiage-tagvoice
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 copy fish.env.example fish.env
@@ -45,8 +47,8 @@ notepad fish.env                    # FISH_API_KEY= のあとにキーを貼る
 同じ PC から1件送って試せます。
 
 ```powershell
-$env:AI_VOICE_SPEAKER_URL = "http://127.0.0.1:8765"
-$env:AI_VOICE_SPEAKER_TOKEN = "<トークン>"      # 画面の「トークンをコピー」で取れます
+$env:YOMIAGE_TAGVOICE_URL = "http://127.0.0.1:8765"
+$env:YOMIAGE_TAGVOICE_TOKEN = "<トークン>"      # 画面の「トークンをコピー」で取れます
 python client\speak.py -c chat "こんにちは。聞こえますか？"
 ```
 
@@ -58,8 +60,8 @@ python client\speak.py -c chat "こんにちは。聞こえますか？"
 
 ```sh
 brew install ffmpeg python-tk       # python-tk は Homebrew の Python を使うときだけ
-git clone <このリポジトリ> ai-voice-speaker
-cd ai-voice-speaker
+git clone <このリポジトリ> yomiage-tagvoice
+cd yomiage-tagvoice
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp fish.env.example fish.env
@@ -70,8 +72,8 @@ nano fish.env                       # FISH_API_KEY= のあとにキーを貼る
 同じ Mac から1件送って試せます。
 
 ```sh
-export AI_VOICE_SPEAKER_URL="http://127.0.0.1:8765"
-export AI_VOICE_SPEAKER_TOKEN="<トークン>"      # 画面の「トークンをコピー」で取れます
+export YOMIAGE_TAGVOICE_URL="http://127.0.0.1:8765"
+export YOMIAGE_TAGVOICE_TOKEN="<トークン>"      # 画面の「トークンをコピー」で取れます
 python3 client/speak.py -c chat "こんにちは。聞こえますか？"
 ```
 
@@ -95,11 +97,11 @@ Windows との違いは次のとおりです。
 sh install_launchagent.sh
 ```
 
-`~/Library/LaunchAgents/com.ai-voice-speaker.app.plist` を書き出して読み込みます。中身は、`.venv` の Python で `app.py --minimized` を起動する設定です。`launchd` から起動したプログラムにはシェルの `PATH` が渡らないので、plist の中で Homebrew のフォルダを `PATH` に入れています。起動時のエラーは `logs/launchagent.err.log` に出ます。やめるときは次のとおりです。
+`~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist` を書き出して読み込みます。中身は、`.venv` の Python で `app.py --minimized` を起動する設定です。`launchd` から起動したプログラムにはシェルの `PATH` が渡らないので、plist の中で Homebrew のフォルダを `PATH` に入れています。起動時のエラーは `logs/launchagent.err.log` に出ます。やめるときは次のとおりです。
 
 ```sh
-launchctl unload ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
-rm ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
+launchctl unload ~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist
+rm ~/Library/LaunchAgents/com.yomiage-tagvoice.app.plist
 ```
 
 ローカル以外のアドレスで初めて待ち受けるとき、macOS が Python への着信を許可するか尋ねることがあります。
@@ -145,7 +147,7 @@ JSON を本文にして `POST /speak` に送ります。トークンは `Authori
 
 ```bash
 curl -s http://HOST:8765/speak \
-  -H "Authorization: Bearer $AI_VOICE_SPEAKER_TOKEN" \
+  -H "Authorization: Bearer $YOMIAGE_TAGVOICE_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"text": "デプロイが終わりました。", "category": "report"}'
 ```
@@ -159,7 +161,7 @@ python3 speak.py -c question "進めていい？"
 echo "パイプから渡した文" | python3 speak.py -c report -m drama-3
 ```
 
-送り先とトークンは、`--url` / `--token`、環境変数 `AI_VOICE_SPEAKER_URL` / `AI_VOICE_SPEAKER_TOKEN`、`~/.config/ai-voice-speaker/config.json` の順に探します。`-q` を付けると何も表示せず、終了コードは常に 0 になります。送信に失敗しても呼び出し側を止めません。
+送り先とトークンは、`--url` / `--token`、環境変数 `YOMIAGE_TAGVOICE_URL` / `YOMIAGE_TAGVOICE_TOKEN`、`~/.config/yomiage-tagvoice/config.json` の順に探します。`-q` を付けると何も表示せず、終了コードは常に 0 になります。送信に失敗しても呼び出し側を止めません。
 
 ### 2. WebSocket
 
@@ -170,7 +172,7 @@ echo "パイプから渡した文" | python3 speak.py -c report -m drama-3
 `queue\` に置かれた `.json` ファイルを読みます。`.part` で終わる名前で書いてから、リネームしてください（`.part` は無視します）。`recv_text.py` は、標準入力の JSON をこの手順で置きます。SSH 越しに使えます。
 
 ```bash
-echo '{"text": "こんにちは", "category": "chat"}' | ssh windows-pc 'python C:\path\to\ai-voice-speaker\recv_text.py'
+echo '{"text": "こんにちは", "category": "chat"}' | ssh windows-pc 'python C:\path\to\yomiage-tagvoice\recv_text.py'
 ```
 
 ### 届いたメッセージの扱い
@@ -295,7 +297,7 @@ Windows の手順です（Mac は [macOS](#macos)）。
 powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 ```
 
-タスクスケジューラに `AiVoiceSpeaker` というタスクを登録し、ログオン時に最小化で起動します。2つ目のアプリはすぐ終了するので、二重に起動しても害はありません。ウィンドウを閉じるとアプリは終了します。動かし続けるなら最小化してください。
+タスクスケジューラに `YomiageTagvoice` というタスクを登録し、ログオン時に最小化で起動します。2つ目のアプリはすぐ終了するので、二重に起動しても害はありません。ウィンドウを閉じるとアプリは終了します。動かし続けるなら最小化してください。
 
 ## AI アシスタントから使う（Muse など）
 
