@@ -6,7 +6,7 @@
 
 A small desktop app for Windows and macOS that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
 
-This app was called **ai-voice-speaker** until version 0.3.0. The old repository address redirects here. The sender command still accepts the old setting names (`AI_VOICE_SPEAKER_URL`, `AI_VOICE_SPEAKER_TOKEN`, `~/.config/ai-voice-speaker/config.json`). If you registered the autostart under the old name, remove it (task `AiVoiceSpeaker` on Windows, `com.ai-voice-speaker.app` on macOS) and run the install script again.
+This app was called **ai-voice-speaker** until version 0.3.0, and the old repository address redirects here. Nothing under the old name is read any more: if you set it up before the rename, follow [docs/MIGRATION.md](docs/MIGRATION.md) once.
 
 ![The main window: status and switches at the top, the tag filter, voice settings, volume and buttons, and the history of spoken messages](docs/images/main-en.png)
 
@@ -21,7 +21,7 @@ This app was called **ai-voice-speaker** until version 0.3.0. The old repository
 
 The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`yomiage-tagvoice v0.4.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
+The version is shown in the window title (`yomiage-tagvoice v0.5.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
 
 ## Requirements
 

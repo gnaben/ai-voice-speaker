@@ -32,12 +32,6 @@ class SpeakClientTest(unittest.TestCase):
                 self.addCleanup(os.environ.__setitem__, var, old)
         self.addCleanup(setattr, speak, "CONFIG_PATH", speak.CONFIG_PATH)
         speak.CONFIG_PATH = os.path.join(self.tmp.name, "no-such-config.json")
-        self.addCleanup(setattr, speak, "OLD_CONFIG_PATH", speak.OLD_CONFIG_PATH)
-        speak.OLD_CONFIG_PATH = os.path.join(self.tmp.name, "no-such-old-config.json")
-        for var in ("AI_VOICE_SPEAKER_URL", "AI_VOICE_SPEAKER_TOKEN"):  # 前の名前の変数も、試験の間は外す
-            old = os.environ.pop(var, None)
-            if old is not None:
-                self.addCleanup(os.environ.__setitem__, var, old)
 
     def run_speak(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -65,18 +59,13 @@ class SpeakClientTest(unittest.TestCase):
             ("[明るく] 進めていい？", "question", "drama-3", "v9", "http"),
         )
 
-    def test_settings_under_the_old_app_name_still_work(self):
+    def test_settings_under_the_old_app_name_are_not_read(self):
         os.environ["AI_VOICE_SPEAKER_URL"] = self.url
         os.environ["AI_VOICE_SPEAKER_TOKEN"] = self.ws.token
         self.addCleanup(os.environ.pop, "AI_VOICE_SPEAKER_URL", None)
         self.addCleanup(os.environ.pop, "AI_VOICE_SPEAKER_TOKEN", None)
-        self.assertEqual(self.run_speak("前の名前の環境変数")[0], 0)
-        os.environ.pop("AI_VOICE_SPEAKER_URL")
-        os.environ.pop("AI_VOICE_SPEAKER_TOKEN")
-        with open(speak.OLD_CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump({"url": self.url, "token": self.ws.token}, f)
-        self.assertEqual(self.run_speak("前の名前の設定ファイル")[0], 0)
-        self.assertEqual(len(self.queued()), 2)
+        self.assertEqual(self.run_speak("前の名前の環境変数")[0], 1)
+        self.assertEqual(self.queued(), [])
 
     def test_reads_url_and_token_from_environment(self):
         os.environ["YOMIAGE_TAGVOICE_URL"] = self.url + "/"

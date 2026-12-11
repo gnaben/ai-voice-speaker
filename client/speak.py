@@ -26,26 +26,15 @@ import urllib.error
 import urllib.request
 
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "yomiage-tagvoice", "config.json")
-# The app used to be called ai-voice-speaker. Settings under the old names are still read.
-OLD_CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "ai-voice-speaker", "config.json")
-OLD_ENV_PREFIX = "AI_VOICE_SPEAKER_"
-
-
-def env(name):
-    """YOMIAGE_TAGVOICE_<name>, or the variable under the old name."""
-    return os.environ.get("YOMIAGE_TAGVOICE_" + name) or os.environ.get(OLD_ENV_PREFIX + name)
 
 
 def load_config():
-    for path in (CONFIG_PATH, OLD_CONFIG_PATH):
-        try:
-            with open(path, encoding="utf-8") as f:
-                cfg = json.load(f)
-            if isinstance(cfg, dict):
-                return cfg
-        except (OSError, ValueError):
-            pass
-    return {}
+    try:
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            cfg = json.load(f)
+        return cfg if isinstance(cfg, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def send(url, token, message, timeout=5.0):
@@ -85,8 +74,8 @@ def main(argv=None):
         return 1
 
     cfg = load_config()
-    url = a.url or env("URL") or cfg.get("url")
-    token = a.token or env("TOKEN") or cfg.get("token")
+    url = a.url or os.environ.get("YOMIAGE_TAGVOICE_URL") or cfg.get("url")
+    token = a.token or os.environ.get("YOMIAGE_TAGVOICE_TOKEN") or cfg.get("token")
     if not url or not token:
         return fail("set YOMIAGE_TAGVOICE_URL and YOMIAGE_TAGVOICE_TOKEN, or create " + CONFIG_PATH)
     if a.text:

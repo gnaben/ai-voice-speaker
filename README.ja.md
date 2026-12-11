@@ -15,9 +15,9 @@ AI アシスタントの発言を、PC のスピーカーで読み上げる、Wi
 
 画面は英語と日本語を切り替えられます（既定は英語）。[言語](#言語) を見てください。この README では、日本語にしたときの表示で説明します。
 
-バージョンは、ウィンドウのタイトル（`yomiage-tagvoice v0.4.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。
+バージョンは、ウィンドウのタイトル（`yomiage-tagvoice v0.5.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。
 
-このアプリは、バージョン 0.3.0 までは **ai-voice-speaker** という名前でした。前のリポジトリのアドレスは、ここへ転送されます。送信コマンドは、前の名前の設定（`AI_VOICE_SPEAKER_URL`、`AI_VOICE_SPEAKER_TOKEN`、`~/.config/ai-voice-speaker/config.json`）も引き続き読みます。前の名前で自動起動を登録していた場合は、それを消して（Windows はタスク `AiVoiceSpeaker`、macOS は `com.ai-voice-speaker.app`）、登録のスクリプトを実行し直してください。
+このアプリは、バージョン 0.3.0 までは **ai-voice-speaker** という名前でした。前のリポジトリのアドレスは、ここへ転送されます。前の名前の設定は、もう読みません。名前が変わる前にセットアップした場合は、[docs/MIGRATION.ja.md](docs/MIGRATION.ja.md) の手順を一度だけ行ってください。
 
 ![メイン画面。上から、状態とスイッチ、カテゴリフィルタ、音声の設定、音量とボタン、読み上げた履歴](docs/images/main-ja.png)
 
