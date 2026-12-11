@@ -54,7 +54,7 @@ python client\speak.py -c chat "こんにちは。聞こえますか？"
 
 ソースは Windows と共通です。起動時に OS を見て、音の鳴らし方や二重起動の防ぎ方などを切り替えます。画面（Tk）は同じです。
 
-> **実機では未検証です。** macOS 向けのコードは Windows の上で書きました。Windows で確かめられる範囲は単体テストにしてあります（再生の処理を `afplay` の代役に対して動かし、音量を付けて起動する、途中で止める、失敗を扱う、Homebrew のフォルダから ffmpeg を見つける、を確認）。それ以外、つまり実際に音が出るか、画面の見た目、右クリックメニュー、ロックファイル、LaunchAgent のスクリプトは、どれも試せていません。動かした結果を教えてもらえると助かります。
+> **Mac 実機で検証済みです**（macOS 27.2、Apple silicon、2026-12-12）。Homebrew でのインストール、ウィンドウの起動、音声生成と `afplay` での再生、HTTP でのメッセージ受信が動くことを確認しました。LaunchAgent のスクリプトはまだ試していません。
 
 ```sh
 brew install ffmpeg python-tk       # python-tk は Homebrew の Python を使うときだけ
@@ -342,7 +342,7 @@ powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 
 ## 制限
 
-- Windows と macOS だけに対応しています。macOS は実機で未検証です。Linux には再生の処理が無く、対応していません。
+- Windows と macOS だけに対応しています。Linux には再生の処理が無く、対応していません。
 - macOS では、再生の途中で音量を変えられません。
 - 使える音声サービスは Fish Audio だけです。
 

@@ -21,7 +21,7 @@ The version is shown in the window title (`ai-voice-speaker v0.3.0`) and in the 
 
 ## Requirements
 
-- Windows 10 or 11, or macOS. **macOS support has not been tried on a real Mac yet**; see [macOS](#macos) for what is and is not verified.
+- Windows 10 or 11, or macOS (verified on a real Mac, macOS 27.2 on Apple silicon, 2026-12-12).
 - Python 3.10 or later, with Tk (included in the python.org installer for both systems)
 - [ffmpeg](https://ffmpeg.org/): `winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS
 - A Fish Audio account and API key. Speech generation is billed by Fish Audio.
@@ -54,7 +54,7 @@ python client\speak.py -c chat "Hello. Can you hear me?"
 
 The same source files run on both systems; the app checks the operating system when it starts and picks the right way to play sound, to prevent double starts and so on. The window (Tk) is the same.
 
-> **Not verified on a real Mac.** The macOS code was written on Windows. What could be checked there is covered by unit tests (the playback code is run against a stand-in for `afplay`: starting it with the volume, stopping it in the middle, handling a failure, finding ffmpeg in the Homebrew folders). Everything else in this section, including whether sound actually comes out, the look of the window, the right-click menu, the lock file and the LaunchAgent script, is untested. Please report what you find.
+> **Verified on a real Mac** (macOS 27.2, Apple silicon, 2026-12-12): installing with Homebrew, starting the window, generating speech and playing it through `afplay`, and receiving a message over HTTP all worked. The LaunchAgent script has not been tried yet.
 
 ```sh
 brew install ffmpeg python-tk       # python-tk only if you use Homebrew's Python
@@ -342,7 +342,7 @@ The tests replace Fish Audio and the audio player with fakes: they make no sound
 
 ## Limitations
 
-- Windows and macOS only, and macOS is untested on real hardware. Linux is not supported: there is no playback code for it.
+- Windows and macOS only. Linux is not supported: there is no playback code for it.
 - On macOS the volume cannot be changed in the middle of a message.
 - One voice service (Fish Audio).
 
