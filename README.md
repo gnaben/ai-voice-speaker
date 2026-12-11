@@ -2,7 +2,7 @@
 
 日本語版: [README.ja.md](README.ja.md)
 
-A small Windows desktop app that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
+A small desktop app for Windows and macOS that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
 
 ![The main window: status and switches at the top, the tag filter, voice settings, volume and buttons, and the history of spoken messages](docs/images/main-en.png)
 
@@ -17,16 +17,18 @@ A small Windows desktop app that speaks what your AI assistant says. An assistan
 
 The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`ai-voice-speaker v0.2.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
+The version is shown in the window title (`ai-voice-speaker v0.3.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
 
 ## Requirements
 
-- Windows 10 or 11 (playback, single-instance check and autostart use Windows APIs)
-- Python 3.10 or later, with Tk (included in the python.org installer)
-- [ffmpeg](https://ffmpeg.org/) on `PATH` (`winget install Gyan.FFmpeg`)
+- Windows 10 or 11, or macOS. **macOS support has not been tried on a real Mac yet**; see [macOS](#macos) for what is and is not verified.
+- Python 3.10 or later, with Tk (included in the python.org installer for both systems)
+- [ffmpeg](https://ffmpeg.org/): `winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS
 - A Fish Audio account and API key. Speech generation is billed by Fish Audio.
 
 ## Setup
+
+These are the steps for Windows. For a Mac, see [macOS](#macos).
 
 ```powershell
 git clone <this repository> ai-voice-speaker
@@ -47,6 +49,60 @@ $env:AI_VOICE_SPEAKER_URL = "http://127.0.0.1:8765"
 $env:AI_VOICE_SPEAKER_TOKEN = "<token>"      # the Copy token button copies it
 python client\speak.py -c chat "Hello. Can you hear me?"
 ```
+
+### macOS
+
+The same source files run on both systems; the app checks the operating system when it starts and picks the right way to play sound, to prevent double starts and so on. The window (Tk) is the same.
+
+> **Not verified on a real Mac.** The macOS code was written on Windows. What could be checked there is covered by unit tests (the playback code is run against a stand-in for `afplay`: starting it with the volume, stopping it in the middle, handling a failure, finding ffmpeg in the Homebrew folders). Everything else in this section, including whether sound actually comes out, the look of the window, the right-click menu, the lock file and the LaunchAgent script, is untested. Please report what you find.
+
+```sh
+brew install ffmpeg python-tk       # python-tk only if you use Homebrew's Python
+git clone <this repository> ai-voice-speaker
+cd ai-voice-speaker
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp fish.env.example fish.env
+nano fish.env                       # paste your key after FISH_API_KEY=
+.venv/bin/python3 app.py
+```
+
+To try it from the same Mac:
+
+```sh
+export AI_VOICE_SPEAKER_URL="http://127.0.0.1:8765"
+export AI_VOICE_SPEAKER_TOKEN="<token>"      # the Copy token button copies it
+python3 client/speak.py -c chat "Hello. Can you hear me?"
+```
+
+How macOS differs from Windows:
+
+| | Windows | macOS |
+|---|---|---|
+| Playback | ffmpeg converts to WAV, the Windows MCI API plays it | ffmpeg converts to WAV, `afplay` (part of macOS) plays it |
+| Volume | Changes at once, even in the middle of a message | Set when a message starts; a change applies from the next message |
+| Stop | Stops at once | Stops at once (the `afplay` process is ended) |
+| ffmpeg | Found on `PATH` | Found on `PATH`, or in `/opt/homebrew/bin` or `/usr/local/bin` |
+| Second copy of the app | Refused by a named mutex | Refused by a lock file, `.app.lock`, in the app folder |
+| Right-click menu | Right button | Right button or Control-click |
+| Generate and play | Ctrl+Enter | Ctrl+Return or Command+Return |
+| Start at login | Task Scheduler (`install_task.ps1`) | LaunchAgent (`install_launchagent.sh`) |
+| Paths in this README | `queue\`, `logs\app.log` | `queue/`, `logs/app.log` |
+
+To start the app when you log in:
+
+```sh
+sh install_launchagent.sh
+```
+
+This writes `~/Library/LaunchAgents/com.ai-voice-speaker.app.plist`, pointing at the Python in `.venv` and at `app.py --minimized`, and loads it. The plist sets `PATH` to include the Homebrew folders, because programs started by `launchd` do not get your shell's `PATH`. Errors at startup go to `logs/launchagent.err.log`. To remove it:
+
+```sh
+launchctl unload ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
+rm ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
+```
+
+macOS may ask whether Python may accept incoming network connections the first time the app listens on a non-local address.
 
 ### Getting a Fish Audio API key
 
@@ -233,6 +289,8 @@ The last 200 history entries are kept in `history.json`; audio for the most rece
 
 ## Start at logon
 
+On Windows (for a Mac, see [macOS](#macos)):
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 ```
@@ -266,12 +324,13 @@ Read this before you let another machine send to the app.
 | `ws_server.py` | HTTP and WebSocket server (aiohttp) |
 | `recv_text.py` | Puts JSON from standard input into `queue\` |
 | `client/speak.py` | Sender command, standard library only |
-| `install_task.ps1` | Registers the logon task |
+| `install_task.ps1` | Windows: registers the logon task |
+| `install_launchagent.sh` | macOS: registers the LaunchAgent (untested) |
 | `settings.example.json`, `fish.env.example` | Samples; the real files are created locally and not committed |
 | `docs/` | Guide for AI assistants, and the screenshots used on this page |
 | `tests/` | Unit tests |
 
-Playback converts the audio to WAV with ffmpeg and plays it through the Windows MCI API, which is what allows volume changes and stopping in the middle of a message.
+Playback converts the audio to WAV with ffmpeg. On Windows it is played through the MCI API, which is what allows volume changes and stopping in the middle of a message. On macOS it is played by `afplay`.
 
 ## Tests
 
@@ -283,7 +342,8 @@ The tests replace Fish Audio and the audio player with fakes: they make no sound
 
 ## Limitations
 
-- Windows only.
+- Windows and macOS only, and macOS is untested on real hardware. Linux is not supported: there is no playback code for it.
+- On macOS the volume cannot be changed in the middle of a message.
 - One voice service (Fish Audio).
 
 ## License

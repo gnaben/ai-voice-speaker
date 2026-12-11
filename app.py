@@ -1,6 +1,6 @@
 """GUI 本体。
 
-起動: pythonw.exe app.py [--minimized]
+起動: Windows は pythonw.exe app.py [--minimized]、macOS は python3 app.py [--minimized]
 画面の文字列は i18n.py にあり、言語は画面の Language で切り替える（再起動は要らない）。
 """
 import ctypes
@@ -28,7 +28,11 @@ MODEL_PRESETS = [
 # 「文章を作って再生」の囲むタグ。選んだ範囲を囲む（選んでいなければ空の対を入れて、間にカーソルを置く）。
 # カーソルの位置に入れる演技タグは、言語ごとに i18n.ACTING_TAGS にある。
 WRAP_TAGS = [("<soft>", "</soft>"), ("<slow>", "</slow>"), ("<whisper>", "</whisper>")]
-FONT = "Yu Gothic UI"
+FONT = "Hiragino Sans" if eng.IS_MAC else "Yu Gothic UI"
+# 右クリックにあたる操作。macOS では、右ボタンは Button-2 で、Control を押しながらのクリックも同じ意味
+RIGHT_CLICKS = ["<Button-2>", "<Control-Button-1>", "<Button-3>"] if eng.IS_MAC else ["<Button-3>"]
+# 「生成して再生」のキー。macOS では Command+Return でも効く
+SPEAK_KEYS = ["<Control-Return>"] + (["<Command-Return>"] if eng.IS_MAC else [])
 
 
 def model_labels():
@@ -55,10 +59,21 @@ def build_presets(labels):
 
 
 def already_running():
-    """名前つきミューテックスで二重起動を見つける。ハンドルは終了まで持ち続ける。"""
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    already_running.handle = k32.CreateMutexW(None, False, eng.MUTEX_NAME)
-    return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+    """二重起動を見つける。つかんだもの（ハンドルやファイル）は終了まで持ち続ける。
+
+    Windows は名前つきミューテックス、ほかの OS はアプリのフォルダに置くロックファイル。
+    """
+    if eng.IS_WINDOWS:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        already_running.handle = k32.CreateMutexW(None, False, eng.MUTEX_NAME)
+        return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+    import fcntl  # Windows には無いので、ここで読み込む
+    already_running.handle = open(os.path.join(eng.BASE, ".app.lock"), "w")
+    try:
+        fcntl.flock(already_running.handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return True
+    return False
 
 
 class App:
@@ -190,7 +205,8 @@ class App:
         self.menu.add_command(label=t("menu.copy"), command=self.on_copy_text)
         self.menu.add_command(label=t("menu.export"), command=self.on_export)
         self.export_index = self.menu.index("end")
-        self.tree.bind("<Button-3>", self.on_right_click)
+        for sequence in RIGHT_CLICKS:
+            self.tree.bind(sequence, self.on_right_click)
 
         bottom = ttk.Frame(root, padding=(8, 0, 8, 8))
         bottom.pack(fill="x", side="bottom", before=hist)
@@ -589,7 +605,8 @@ class Composer:
                             yscrollcommand=sb.set)
         self.text.pack(side="left", fill="both", expand=True)
         sb.config(command=self.text.yview)
-        self.text.bind("<Control-Return>", lambda e: (self.speak(), "break")[1])
+        for sequence in SPEAK_KEYS:
+            self.text.bind(sequence, lambda e: (self.speak(), "break")[1])
         self.keys = []
         self._category_key = eng.FALLBACK_CATEGORY
         self.reload_categories()

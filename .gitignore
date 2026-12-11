@@ -22,3 +22,7 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# macOS
+.app.lock
+.DS_Store

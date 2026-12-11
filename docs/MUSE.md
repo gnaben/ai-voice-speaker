@@ -6,7 +6,7 @@ This guide connects an AI assistant to AI Voice Speaker so that what the assista
 
 There are two machines in this guide:
 
-- **the speaker PC**: the Windows PC that runs AI Voice Speaker and has the speakers
+- **the speaker PC**: the Windows PC or Mac that runs AI Voice Speaker and has the speakers
 - **the assistant's machine**: wherever the assistant runs its commands (a VM, a server, a container, or the same PC)
 
 ## 1. Let the assistant's machine reach the app

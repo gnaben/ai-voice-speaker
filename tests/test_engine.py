@@ -719,6 +719,66 @@ class EngineTest(unittest.TestCase):
                 self.engine.compose("  ")
             self.assertEqual(str(ctx.exception), expected)
 
+    def mac_player(self, seconds):
+        """macOS の再生の代わりに、引数を書き留めて指定の秒数だけ待つ Python を afplay として使う。"""
+        script = os.path.join(self.base, "fake_afplay.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import json, sys, time\n"
+                    f"open({os.path.join(self.base, 'afplay_args.json')!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                    f"time.sleep({seconds})\n")
+        opus = os.path.join(self.base, "a.opus")
+        open(opus, "wb").close()
+        saved = (eng.IS_WINDOWS, eng.IS_MAC, eng.AFPLAY, eng.to_wav)
+        self.addCleanup(lambda: setattr(eng, "IS_WINDOWS", saved[0]) or setattr(eng, "IS_MAC", saved[1])
+                        or setattr(eng, "AFPLAY", saved[2]) or setattr(eng, "to_wav", saved[3]))
+        eng.IS_WINDOWS, eng.IS_MAC = False, True
+        eng.AFPLAY = [sys.executable, script]
+        eng.to_wav = lambda src, wav: open(wav, "wb").close()
+        return opus
+
+    def test_mac_playback_runs_afplay_with_the_volume_and_cleans_up(self):
+        import threading
+        opus = self.mac_player(0.2)
+        self.assertEqual(eng.play_audio(opus, lambda: 35, threading.Event()), "played")
+        with open(os.path.join(self.base, "afplay_args.json")) as f:
+            self.assertEqual(json.load(f), ["-v", "0.35", os.path.join(self.base, "a.wav")])
+        self.assertFalse(os.path.exists(os.path.join(self.base, "a.wav")))
+
+    def test_mac_playback_can_be_stopped_in_the_middle(self):
+        import threading
+        opus = self.mac_player(30)
+        stop = threading.Event()
+        threading.Timer(0.5, stop.set).start()
+        started = time.time()
+        self.assertEqual(eng.play_audio(opus, lambda: 80, stop), "stopped")
+        self.assertLess(time.time() - started, 5)  # 30秒待たずに、子プロセスを止めて戻る
+        self.assertFalse(os.path.exists(os.path.join(self.base, "a.wav")))
+
+    def test_mac_playback_failure_is_an_error(self):
+        import threading
+        opus = self.mac_player(0)
+        with open(eng.AFPLAY[1], "a") as f:
+            f.write("sys.exit(3)\n")
+        with self.assertRaises(RuntimeError):
+            eng.play_audio(opus, lambda: 80, threading.Event())
+
+    def test_playback_on_other_platforms_is_refused(self):
+        import threading
+        opus = self.mac_player(0)
+        eng.IS_MAC = False
+        with self.assertRaises(RuntimeError):
+            eng.play_audio(opus, lambda: 80, threading.Event())
+
+    def test_ffmpeg_is_also_looked_for_in_homebrew_folders(self):
+        import shutil as sh
+        saved = (sh.which, eng.FFMPEG_EXTRA_DIRS)
+        self.addCleanup(lambda: setattr(sh, "which", saved[0]) or setattr(eng, "FFMPEG_EXTRA_DIRS", saved[1]))
+        sh.which = lambda name: None
+        eng.FFMPEG_EXTRA_DIRS = [os.path.join(self.base, "nothing"), self.base]
+        self.assertEqual(eng.ffmpeg_path(), "ffmpeg")
+        open(os.path.join(self.base, "ffmpeg"), "w").close()
+        self.assertEqual(eng.ffmpeg_path(), os.path.join(self.base, "ffmpeg"))
+
     def test_version_is_defined_in_one_place(self):
         self.assertRegex(eng.VERSION, r"^\d+\.\d+\.\d+$")
         self.assertEqual(eng.APP_TITLE, f"{eng.APP_NAME} v{eng.VERSION}")

@@ -10,7 +10,9 @@ import os
 import queue
 import re
 import secrets
+import shutil
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -25,8 +27,8 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 # ==== ここから: この置き場所ごとに変えてよい値 ====
 # アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
 APP_NAME = "ai-voice-speaker"
-VERSION = "0.2.0"
-# 二重起動を見つけるための名前、MP3 の既定ファイル名の頭、再生に使う内部の名前
+VERSION = "0.3.0"
+# 二重起動を見つけるための名前（Windows）、MP3 の既定ファイル名の頭、再生に使う内部の名前（Windows）
 MUTEX_NAME = "Local\\AiVoiceSpeaker"
 EXPORT_PREFIX = "voice"
 MCI_ALIAS = "aivoicespeaker"
@@ -224,6 +226,38 @@ def fish_tts(text, out_path, model=TTS_MODEL, reference_id=DEFAULT_VOICE):
         f.write(audio)
 
 
+# ---- 再生（OS ごとに分かれる。Windows は MCI、macOS は afplay） ----
+IS_WINDOWS = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+# 子プロセスを起こすとき、Windows では黒い窓を出さない
+NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WINDOWS else {}
+# macOS の再生コマンド（OS に最初から入っている）
+AFPLAY = ["afplay"]
+# macOS では、ログイン時の自動起動（LaunchAgent）から動かすと PATH に Homebrew が入らないので、ここも探す
+FFMPEG_EXTRA_DIRS = ["/opt/homebrew/bin", "/usr/local/bin"] if IS_MAC else []
+
+
+def ffmpeg_path():
+    """ffmpeg の場所。PATH に無ければ、macOS では Homebrew の置き場所も探す。"""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    for folder in FFMPEG_EXTRA_DIRS:
+        candidate = os.path.join(folder, "ffmpeg")
+        if os.path.exists(candidate):
+            return candidate
+    return "ffmpeg"  # 無ければ、呼んだところで「見つからない」の例外になる
+
+
+def to_wav(opus_path, wav):
+    subprocess.run(
+        [ffmpeg_path(), "-y", "-loglevel", "error", "-i", opus_path, "-ar", "48000", "-ac", "2", wav],
+        check=True,
+        capture_output=True,
+        **NO_WINDOW,
+    )
+
+
 def _mci(cmd):
     buf = ctypes.create_unicode_buffer(256)
     err = ctypes.windll.winmm.mciSendStringW(cmd, buf, 255, None)
@@ -232,19 +266,11 @@ def _mci(cmd):
     return buf.value
 
 
-def play_audio(opus_path, get_volume, stop_event):
-    """opus を wav に直して MCI で鳴らす。再生中も音量変更と停止が効く。
+def _play_mci(wav, get_volume, stop_event):
+    """Windows: MCI で鳴らす。再生中も音量変更と停止が効く。
 
-    get_volume() は 0〜100。戻り値は "played" か "stopped"。
     MCI は開いたスレッドからしか操作できないので、全部この関数の中で済ませる。
     """
-    wav = os.path.splitext(opus_path)[0] + ".wav"
-    subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", opus_path, "-ar", "48000", "-ac", "2", wav],
-        check=True,
-        capture_output=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
     alias = MCI_ALIAS
     _mci(f'open "{wav}" type mpegvideo alias {alias}')
     try:
@@ -266,6 +292,48 @@ def play_audio(opus_path, get_volume, stop_event):
             _mci(f"close {alias}")
         except RuntimeError:
             pass
+
+
+def _play_afplay(wav, get_volume, stop_event):
+    """macOS: afplay で鳴らす。停止は効く。音量は鳴らし始めの値で、再生中の変更は次の1件から効く。"""
+    volume = max(0, min(100, int(get_volume()))) / 100
+    proc = subprocess.Popen(AFPLAY + ["-v", f"{volume:.2f}", wav],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        while True:
+            if stop_event.is_set():
+                return "stopped"
+            code = proc.poll()
+            if code is not None:
+                if code != 0:
+                    raise RuntimeError(f"afplay exited with code {code}")
+                return "played"
+            time.sleep(0.05)
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+def play_audio(opus_path, get_volume, stop_event):
+    """opus を wav に直して、その OS のやり方で鳴らす。
+
+    get_volume() は 0〜100。戻り値は "played" か "stopped"。
+    """
+    if IS_WINDOWS:
+        play = _play_mci
+    elif IS_MAC:
+        play = _play_afplay
+    else:
+        raise RuntimeError(f"playback is not supported on this platform: {sys.platform}")
+    wav = os.path.splitext(opus_path)[0] + ".wav"
+    to_wav(opus_path, wav)
+    try:
+        return play(wav, get_volume, stop_event)
+    finally:
         try:
             os.remove(wav)
         except OSError:
@@ -506,11 +574,11 @@ class Engine:
         tmp = dest + ".part"  # 途中で失敗しても、書きかけの MP3 を残さない
         try:
             subprocess.run(
-                ["ffmpeg", "-y", "-loglevel", "error", "-i", src,
+                [ffmpeg_path(), "-y", "-loglevel", "error", "-i", src,
                  "-codec:a", "libmp3lame", "-q:a", "2", "-f", "mp3", tmp],
                 check=True,
                 capture_output=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                **NO_WINDOW,
             )
             os.replace(tmp, dest)
         finally:

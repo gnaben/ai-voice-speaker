@@ -2,7 +2,7 @@
 
 English: [README.md](README.md)
 
-AI アシスタントの発言を、PC のスピーカーで読み上げる Windows 用の小さなデスクトップアプリです。別のマシンや VM、コンテナで動いているアシスタントが短いテキストを送ると、アプリが [Fish Audio](https://fish.audio/) で音声にして、この PC で鳴らします。
+AI アシスタントの発言を、PC のスピーカーで読み上げる、Windows と macOS 用の小さなデスクトップアプリです。別のマシンや VM、コンテナで動いているアシスタントが短いテキストを送ると、アプリが [Fish Audio](https://fish.audio/) で音声にして、この PC で鳴らします。
 
 - テキストは HTTP、WebSocket、フォルダ監視の3通りで受け取れます
 - メッセージごとにタグ（定期報告、雑談、質問・確認、警告など）が付き、読み上げるタグを選べます
@@ -13,7 +13,7 @@ AI アシスタントの発言を、PC のスピーカーで読み上げる Wind
 
 画面は英語と日本語を切り替えられます（既定は英語）。[言語](#言語) を見てください。この README では、日本語にしたときの表示で説明します。
 
-バージョンは、ウィンドウのタイトル（`ai-voice-speaker v0.2.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。
+バージョンは、ウィンドウのタイトル（`ai-voice-speaker v0.3.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。
 
 ![メイン画面。上から、状態とスイッチ、カテゴリフィルタ、音声の設定、音量とボタン、読み上げた履歴](docs/images/main-ja.png)
 
@@ -21,12 +21,14 @@ AI アシスタントの発言を、PC のスピーカーで読み上げる Wind
 
 ## 必要なもの
 
-- Windows 10 か 11（再生、二重起動の防止、自動起動に Windows の API を使います）
-- Python 3.10 以降（Tk 付き。python.org のインストーラーなら入っています）
-- `PATH` の通った [ffmpeg](https://ffmpeg.org/)（`winget install Gyan.FFmpeg`）
+- Windows 10 か 11、または macOS。**macOS 対応は、まだ実機で試していません。** 確認できていること・いないことは [macOS](#macos) にまとめています
+- Python 3.10 以降（Tk 付き。python.org のインストーラーなら、どちらの OS でも入っています）
+- [ffmpeg](https://ffmpeg.org/)。Windows は `winget install Gyan.FFmpeg`、macOS は `brew install ffmpeg`
 - Fish Audio のアカウントと API キー。音声の生成には Fish Audio の料金がかかります
 
 ## セットアップ
+
+Windows の手順です。Mac は [macOS](#macos) を見てください。
 
 ```powershell
 git clone <このリポジトリ> ai-voice-speaker
@@ -47,6 +49,60 @@ $env:AI_VOICE_SPEAKER_URL = "http://127.0.0.1:8765"
 $env:AI_VOICE_SPEAKER_TOKEN = "<トークン>"      # 画面の「トークンをコピー」で取れます
 python client\speak.py -c chat "こんにちは。聞こえますか？"
 ```
+
+### macOS
+
+ソースは Windows と共通です。起動時に OS を見て、音の鳴らし方や二重起動の防ぎ方などを切り替えます。画面（Tk）は同じです。
+
+> **実機では未検証です。** macOS 向けのコードは Windows の上で書きました。Windows で確かめられる範囲は単体テストにしてあります（再生の処理を `afplay` の代役に対して動かし、音量を付けて起動する、途中で止める、失敗を扱う、Homebrew のフォルダから ffmpeg を見つける、を確認）。それ以外、つまり実際に音が出るか、画面の見た目、右クリックメニュー、ロックファイル、LaunchAgent のスクリプトは、どれも試せていません。動かした結果を教えてもらえると助かります。
+
+```sh
+brew install ffmpeg python-tk       # python-tk は Homebrew の Python を使うときだけ
+git clone <このリポジトリ> ai-voice-speaker
+cd ai-voice-speaker
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp fish.env.example fish.env
+nano fish.env                       # FISH_API_KEY= のあとにキーを貼る
+.venv/bin/python3 app.py
+```
+
+同じ Mac から1件送って試せます。
+
+```sh
+export AI_VOICE_SPEAKER_URL="http://127.0.0.1:8765"
+export AI_VOICE_SPEAKER_TOKEN="<トークン>"      # 画面の「トークンをコピー」で取れます
+python3 client/speak.py -c chat "こんにちは。聞こえますか？"
+```
+
+Windows との違いは次のとおりです。
+
+| | Windows | macOS |
+|---|---|---|
+| 再生 | ffmpeg で WAV に直し、Windows の MCI で鳴らす | ffmpeg で WAV に直し、`afplay`（macOS に付属）で鳴らす |
+| 音量 | 再生中でもすぐ変わる | 鳴らし始めの値で決まる。変更は次の1件から効く |
+| 停止 | すぐ止まる | すぐ止まる（`afplay` のプロセスを終わらせる） |
+| ffmpeg | `PATH` から探す | `PATH` か、`/opt/homebrew/bin`・`/usr/local/bin` から探す |
+| 二重起動 | 名前つきミューテックスで防ぐ | アプリのフォルダのロックファイル `.app.lock` で防ぐ |
+| 右クリックメニュー | 右ボタン | 右ボタンか、Control を押しながらクリック |
+| 生成して再生 | Ctrl+Enter | Ctrl+Return か Command+Return |
+| ログイン時の起動 | タスクスケジューラ（`install_task.ps1`） | LaunchAgent（`install_launchagent.sh`） |
+| この README のパス | `queue\`、`logs\app.log` | `queue/`、`logs/app.log` |
+
+ログイン時に起動するには、次を実行します。
+
+```sh
+sh install_launchagent.sh
+```
+
+`~/Library/LaunchAgents/com.ai-voice-speaker.app.plist` を書き出して読み込みます。中身は、`.venv` の Python で `app.py --minimized` を起動する設定です。`launchd` から起動したプログラムにはシェルの `PATH` が渡らないので、plist の中で Homebrew のフォルダを `PATH` に入れています。起動時のエラーは `logs/launchagent.err.log` に出ます。やめるときは次のとおりです。
+
+```sh
+launchctl unload ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
+rm ~/Library/LaunchAgents/com.ai-voice-speaker.app.plist
+```
+
+ローカル以外のアドレスで初めて待ち受けるとき、macOS が Python への着信を許可するか尋ねることがあります。
 
 ### Fish Audio の API キーを取る
 
@@ -233,6 +289,8 @@ echo '{"text": "こんにちは", "category": "chat"}' | ssh windows-pc 'python 
 
 ## ログオン時に起動する
 
+Windows の手順です（Mac は [macOS](#macos)）。
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 ```
@@ -266,12 +324,13 @@ powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 | `ws_server.py` | HTTP と WebSocket のサーバー（aiohttp） |
 | `recv_text.py` | 標準入力の JSON を `queue\` に置く |
 | `client/speak.py` | 送信用のコマンド。標準ライブラリだけで動く |
-| `install_task.ps1` | ログオン時起動のタスクを登録する |
+| `install_task.ps1` | Windows: ログオン時に起動するタスクを登録する |
+| `install_launchagent.sh` | macOS: LaunchAgent を登録する（未検証） |
 | `settings.example.json`、`fish.env.example` | サンプル。本物のファイルは手元で作られ、コミットされません |
 | `docs/` | AI アシスタント向けの導入ガイドと、このページの画面写真 |
 | `tests/` | 単体テスト |
 
-再生は、音声を ffmpeg で WAV に直し、Windows の MCI で鳴らしています。再生中に音量を変えたり途中で止めたりできるのは、このためです。
+再生は、音声を ffmpeg で WAV に直してから鳴らします。Windows では MCI を使っていて、再生中に音量を変えたり途中で止めたりできるのはこのためです。macOS では `afplay` で鳴らします。
 
 ## テスト
 
@@ -283,7 +342,8 @@ powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 
 ## 制限
 
-- Windows 専用です。
+- Windows と macOS だけに対応しています。macOS は実機で未検証です。Linux には再生の処理が無く、対応していません。
+- macOS では、再生の途中で音量を変えられません。
 - 使える音声サービスは Fish Audio だけです。
 
 ## ライセンス
