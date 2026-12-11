@@ -2,11 +2,11 @@
  "enabled": true,
  "keep_when_off": false,
  "category_labels": {
-  "report": "定期報告",
-  "chat": "雑談",
-  "question": "質問・確認",
-  "alert": "警告",
-  "other": "その他"
+  "report": "Report",
+  "chat": "Chat",
+  "question": "Question",
+  "alert": "Alert",
+  "other": "Other"
  },
  "categories": {
   "report": true,
@@ -16,6 +16,7 @@
   "other": true
  },
  "volume": 80,
+ "language": "en",
  "tts_model": "drama-3",
  "tts_reference_id": "",
  "export_dir": "",

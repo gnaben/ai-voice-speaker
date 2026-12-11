@@ -11,9 +11,9 @@ A small Windows desktop app that speaks what your AI assistant says. An assistan
 - Write any text in the app and have it spoken on the spot, with buttons that insert acting tags
 - Replay a past message with a different model, export it as MP3, copy its text
 
-The window is in Japanese only. [The window, label by label](#the-window-label-by-label) gives the English meaning of each control.
+The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`ai-voice-speaker v0.1.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
+The version is shown in the window title (`ai-voice-speaker v0.2.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
 
 ## Requirements
 
@@ -40,7 +40,7 @@ To try it, send a message from the same PC:
 
 ```powershell
 $env:AI_VOICE_SPEAKER_URL = "http://127.0.0.1:8765"
-$env:AI_VOICE_SPEAKER_TOKEN = "<token>"      # the トークンをコピー button copies it
+$env:AI_VOICE_SPEAKER_TOKEN = "<token>"      # the Copy token button copies it
 python client\speak.py -c chat "Hello. Can you hear me?"
 ```
 
@@ -54,10 +54,10 @@ The key is only ever sent to `api.fish.audio` in the `Authorization` header. It 
 
 ### Choosing a voice and a model
 
-- **Voice**: a Fish Audio voice has an ID (the `reference_id`), the long hexadecimal string in the voice's page address. Paste it into the 声 (reference_id) field and press 適用. If the field is empty, no `reference_id` is sent and Fish Audio uses its default voice.
-- **Model**: pick one from the モデル drop-down or type any model name. The drop-down lists `drama-3`, `s3-pro`, `s2.1-pro`, `s3-pro-free` and `s2.1-pro-free`. Model names and prices change; check the [Fish Audio documentation](https://docs.fish.audio/) for what your account can use. To change the list, edit `MODEL_PRESETS` in `app.py`.
+- **Voice**: a Fish Audio voice has an ID (the `reference_id`), the long hexadecimal string in the voice's page address. Paste it into the Voice (reference_id) field and press Apply. If the field is empty, no `reference_id` is sent and Fish Audio uses its default voice.
+- **Model**: pick one from the Model drop-down or type any model name. The drop-down lists `drama-3`, `s3-pro`, `s2.1-pro`, `s3-pro-free` and `s2.1-pro-free`. Model names and prices change; check the [Fish Audio documentation](https://docs.fish.audio/) for what your account can use. To change the list, edit `MODEL_PRESETS` in `app.py`.
 
-Both take effect from the next message, without a restart. The app does not check the values: a wrong model name or voice ID makes Fish Audio return an error and that message is marked 失敗 (failed) in the history.
+Both take effect from the next message, without a restart. The app does not check the values: a wrong model name or voice ID makes Fish Audio return an error and that message is marked Failed in the history.
 
 ## Sending text
 
@@ -117,51 +117,66 @@ echo '{"text": "Hello", "category": "chat"}' | ssh windows-pc 'python C:\path\to
 
 - Messages are spoken one at a time in arrival order. Processed files move to `done\` and are deleted after 7 days.
 - A message that has waited more than 15 minutes is dropped unspoken.
-- While speech is switched off, incoming messages are discarded by default (they still appear in the history). Tick OFF の間は溜める to keep them and speak them when speech is switched back on; the 15-minute limit still applies.
+- While speech is switched off, incoming messages are discarded by default (they still appear in the history). Tick **Hold messages while off** to keep them and speak them when speech is switched back on; the 15-minute limit still applies.
 - Messages whose tag is filtered out are not spoken but appear in the history, where you can play them later.
 
 ## Tags
 
 Every message carries a tag in `category`. The window has a checkbox per tag; unticked tags are not spoken.
 
-The default tags are `report`, `chat`, `question`, `alert` and `other`. Press タグを編集… to add tags, delete them, change their display names or reorder them. A tag has a key (what senders write in `category`: lower-case letters, digits, `-` and `_`, up to 32 characters) and a display name (anything).
+The default tags are `report`, `chat`, `question`, `alert` and `other`. Press **Edit tags…** to add tags, delete them, change their display names or reorder them. A tag has a key (what senders write in `category`: lower-case letters, digits, `-` and `_`, up to 32 characters) and a display name (anything).
 
 `other` is the catch-all: a message with no `category`, an unknown key or a deleted tag is treated as `other`. It can be renamed but not deleted.
 
 Tags are stored in `settings.json` under `category_labels`; the on/off state of the filter is under `categories`.
 
-## The window, label by label
+## Language
 
-| Label | Meaning |
+The window is in English by default. Choose 日本語 or English in the **Language** drop-down at the top right; every button, label, menu, dialog and message changes at once, with no restart. Open windows (tag editor, writing window) are redrawn too, and text you were typing is kept.
+
+The choice is saved in `settings.json` as `"language": "en"` or `"ja"`. Editing that value while the app is running switches the window as well.
+
+What does not change with the language:
+
+- The text of messages, tag keys, model names and the log file (`logs\app.log` is always in English).
+- Tag display names you typed yourself. The five built-in tags (Report, Chat, Question, Alert, Other) follow the language until you rename them.
+- The error text returned to senders over HTTP and WebSocket.
+
+All strings are in `i18n.py`, one entry per string with both languages side by side. To change the default language, edit `DEFAULT_LANGUAGE` in `engine.py`.
+
+## The window
+
+| Control | What it does |
 |---|---|
-| 状態: 待機中 / 生成中 / 再生中, キュー | State: idle / generating / playing, and how many messages are waiting |
-| 発話 ON | Speech on/off |
-| OFF の間は溜める | Keep messages that arrive while speech is off, instead of discarding them |
-| カテゴリフィルタ | Tag filter: a preset drop-down and one checkbox per tag |
-| タグを編集… | Tag editor: 追加 add, 表示名を変更 rename, 削除 delete, ↑ ↓ reorder |
-| 音声: モデル, 声 (reference_id), 適用, 既定に戻す | Model, voice ID, apply, reset to defaults |
-| 音量 | Volume, also applies to audio that is already playing |
-| 停止 | Stop the message being generated or played |
-| キュー全クリア | Discard everything that is waiting |
-| 文章を作って再生… | Open the window for writing text and speaking it on the spot. 生成して再生 generate and play, クリア clear |
-| 選んだ履歴を再生 | Replay the selected history row (double-click does the same) |
-| 選んだ履歴を、モデルを変えて再生 | Replay the selected row with another model. Reuses cached audio for the same text, voice and model; otherwise generates it and adds a row marked （再生成） |
-| History columns: 時刻, カテゴリ, 経路, 送信元IP, モデル, 状態, テキスト | Time, tag, route (WebSocket / HTTP / folder / アプリ内 = written in the app), sender IP, model actually used, status, original text |
+| Status, Queue | Idle / Generating / Playing, and how many messages are waiting |
+| Speech on | Speech on/off |
+| Hold messages while off | Keep messages that arrive while speech is off, instead of discarding them |
+| Language | Switch the window between English and Japanese |
+| Tag filter | A preset drop-down and one checkbox per tag |
+| Edit tags… | Tag editor: Add, Rename, Delete, ↑ ↓ to reorder |
+| Voice: Model, Voice (reference_id), Apply, Reset to defaults | Model and voice used from the next message on |
+| Volume | Also applies to audio that is already playing |
+| Stop | Stop the message being generated or played |
+| Clear queue | Discard everything that is waiting |
+| Write and speak… | Open the window for writing text and speaking it on the spot |
+| Replay selected | Replay the selected history row (double-click does the same) |
+| Replay selected with another model | Reuses cached audio for the same text, voice and model; otherwise generates it and adds a row marked "(regenerated)" |
+| History columns | Time, Tag, Route (WebSocket / HTTP / Folder (SSH) / In app), Sender IP, Model actually used, Status, Text (the original text) |
 | Box under the history | Full original text of the selected row |
-| Right-click menu: 再生, モデルを変えて再生, テキストをコピー, MP3に書き出す… | Replay, replay with another model, copy the original text, export as MP3 |
-| WS: 待受中 :8765 接続 N | The server is listening on that port, with N WebSocket connections |
-| トークンをコピー | Copy the shared token to the clipboard |
+| Right-click menu | Replay, Replay with another model, Copy text, Export as MP3… |
+| Server: listening on :8765, connections N | The server is listening on that port, with N WebSocket connections |
+| Copy token | Copy the shared token to the clipboard |
 
-Status values in the history: 再生済み played, 生成中 generating, 再生中 playing, 停止 stopped, 失敗 failed, フィルタ除外 filtered out, OFF中で破棄 discarded while off.
+Status values in the history: Waiting, Generating, Playing, Played, Stopped, Failed, Filtered out, Discarded (speech off), Nothing to read.
 
 ## Writing text in the app
 
-Press 文章を作って再生… to open a small window where you can type any text and have it generated and played on the spot. It is handy for trying a voice or hearing what a tag does.
+Press **Write and speak…** to open a small window where you can type any text and have it generated and played on the spot. It is handy for trying a voice or hearing what a tag does.
 
-- The text box takes several lines. Choose a tag (カテゴリ) and a model (モデル: pick from the drop-down or type a name), then press 生成して再生, or Ctrl+Enter.
-- The 演技タグ buttons insert a bracket tag such as `[明るく]` ("cheerfully") at the cursor. The 囲む buttons wrap the selected text in a pair such as `<soft>...</soft>`; with nothing selected they insert an empty pair and put the cursor inside. Change the buttons by editing `ACTING_TAGS` and `WRAP_TAGS` in `app.py`.
+- The text box takes several lines. Choose a tag and a model (pick from the drop-down or type a name), then press **Generate and play**, or Ctrl+Enter.
+- The **Acting tags** buttons insert a bracket tag such as `[cheerfully]` at the cursor. The buttons differ by language (`[明るく]` and so on in Japanese), because the tag is part of the text that is read. The **Wrap** buttons wrap the selected text in a pair such as `<soft>...</soft>`; with nothing selected they insert an empty pair and put the cursor inside. Change the buttons by editing `ACTING_TAGS` in `i18n.py` and `WRAP_TAGS` in `app.py`.
 - Because you pressed the button yourself, the text is spoken even when speech is off or the tag is filtered out.
-- The result is kept in the history and the cache like any other message. Its route (経路) is shown as アプリ内 ("in the app"), and you can replay it, replay it with another model or export it as MP3.
+- The result is kept in the history and the cache like any other message. Its route is shown as "In app", and you can replay it, replay it with another model or export it as MP3.
 - A model different from the one in the settings applies to that one message only. The voice is the one in the settings.
 
 ## Settings
@@ -173,6 +188,7 @@ Press 文章を作って再生… to open a small window where you can type any 
 | `enabled`, `keep_when_off` | Speech on/off, and whether to keep messages while off |
 | `category_labels`, `categories` | Tags (key to display name) and which are spoken |
 | `volume` | 0 to 100 |
+| `language` | Language of the window: `"en"` (default) or `"ja"` |
 | `tts_model`, `tts_reference_id` | Default model and voice |
 | `export_dir` | Folder last used for MP3 export |
 | `ws_enabled`, `ws_host`, `ws_port` | Whether to run the HTTP/WebSocket server, and where it listens |
@@ -209,7 +225,8 @@ Read this before you let another machine send to the app.
 
 | File | Role |
 |---|---|
-| `app.py` | Window, tag editor, single-instance check |
+| `app.py` | Window, tag editor, writing window, single-instance check |
+| `i18n.py` | Every string shown in the window, in English and Japanese |
 | `engine.py` | Queue, Fish Audio request, playback, settings, history |
 | `ws_server.py` | HTTP and WebSocket server (aiohttp) |
 | `recv_text.py` | Puts JSON from standard input into `queue\` |
@@ -231,7 +248,6 @@ The tests replace Fish Audio and the audio player with fakes: they make no sound
 ## Limitations
 
 - Windows only.
-- The window is in Japanese only.
 - One voice service (Fish Audio).
 
 ## License

@@ -47,11 +47,8 @@ class WsServer:
             self._thread.join(timeout=3)
 
     def _notify(self):
-        if self.error:
-            text = f"WS: 起動失敗（{self.error}）"
-        else:
-            text = f"WS: 待受中 :{self.port}　接続 {self.clients}"
-        self.engine.events.put(("ws", text))
+        """画面に、待ち受けポート・接続数・（失敗していれば）理由を知らせる。"""
+        self.engine.events.put(("ws", self.port, self.clients, self.error))
 
     def _run(self):
         self._loop = asyncio.new_event_loop()

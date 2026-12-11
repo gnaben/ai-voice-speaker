@@ -18,37 +18,64 @@ import urllib.request
 import uuid
 from datetime import datetime
 
-# アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
-APP_NAME = "ai-voice-speaker"
-VERSION = "0.1.0"
-APP_TITLE = f"{APP_NAME} v{VERSION}"
+import i18n
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+
+# ==== ここから: この置き場所ごとに変えてよい値 ====
+# アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
+APP_NAME = "ai-voice-speaker"
+VERSION = "0.2.0"
+# 二重起動を見つけるための名前、MP3 の既定ファイル名の頭、再生に使う内部の名前
+MUTEX_NAME = "Local\\AiVoiceSpeaker"
+EXPORT_PREFIX = "voice"
+MCI_ALIAS = "aivoicespeaker"
 # Fish Audio の API キーの置き場所。環境変数 FISH_API_KEY があればそちらを優先する。
 FISH_ENV = os.path.join(BASE, "fish.env")
-FISH_URL = "https://api.fish.audio/v1/tts"
-TTS_MODEL = "drama-3"
 # 既定の声（Fish Audio の reference_id）。空なら reference_id を送らず、Fish 側の既定の声になる。
 DEFAULT_VOICE = ""
+# 画面の言語の既定（"ja" か "en"）。画面の Language で切り替えられ、settings.json に保存される。
+DEFAULT_LANGUAGE = "en"
+# 待ち受けアドレスの既定。この PC の中だけ。ほかの機械から送るなら VPN のアドレスか 0.0.0.0 にする
+DEFAULT_WS_HOST = "127.0.0.1"
+# 既定のタグに足す、この置き場所だけのタグ {キー: 表示名}。"other" の前に入る。
+EXTRA_CATEGORY_LABELS = {}
+# ==== ここまで ====
 
-# タグ（カテゴリ）の既定。キー: 表示名。GUI の「タグを編集」で足したり消したり名前を変えたりでき、
-# 結果は settings.json の category_labels に入る。順番は画面に出す順番。
-DEFAULT_CATEGORY_LABELS = {
-    "report": "定期報告",
-    "chat": "雑談",
-    "question": "質問・確認",
-    "alert": "警告",
-    "other": "その他",
-}
+APP_TITLE = f"{APP_NAME} v{VERSION}"
+FISH_URL = "https://api.fish.audio/v1/tts"
+TTS_MODEL = "drama-3"
+
+# 表示名が言語で切り替わる、組み込みのタグ。表示名は i18n の cat.<キー>。
+BUILTIN_CATEGORIES = ["report", "chat", "question", "alert", "other"]
 # メッセージの category が無い・知らない値のときの受け皿。このタグだけは消せない。
 FALLBACK_CATEGORY = "other"
 CATEGORY_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+def default_category_labels(lang=None):
+    """タグ（カテゴリ）の既定 {キー: 表示名}。順番は画面に出す順番。
+
+    GUI の「タグを編集」で足したり消したり名前を変えたりでき、結果は settings.json の
+    category_labels に入る。
+    """
+    lang = lang or DEFAULT_LANGUAGE
+    labels = {k: i18n.STRINGS["cat." + k][lang] for k in BUILTIN_CATEGORIES if k != FALLBACK_CATEGORY}
+    labels.update(EXTRA_CATEGORY_LABELS)
+    labels[FALLBACK_CATEGORY] = i18n.STRINGS["cat." + FALLBACK_CATEGORY][lang]
+    return labels
+
+
+DEFAULT_CATEGORY_LABELS = default_category_labels()
 # どの入り口から来たか。キューに置く時点で JSON の "source" に書く。
 # 無い・知らない値はフォルダに直接置かれたものとして "folder" 扱い。
+# このほかに "app"（アプリの画面で書いた文章）があるが、外から送られてくるメッセージでは名乗れない。
 SOURCES = ["ws", "http", "folder"]
-# "app" はアプリの画面で書いた文章。外から送られてくるメッセージでは名乗れない。
-SOURCE_LABELS = {"ws": "WebSocket", "http": "HTTP", "folder": "フォルダ(SSH)", "app": "アプリ内"}
-UNKNOWN_IP = "不明"
+# 履歴の「状態」。history.json にはこの英字のまま入り、画面では i18n の status.<値> で表示する。
+STATUSES = ["waiting", "generating", "playing", "played", "stopped", "failed",
+            "filtered", "discarded_off", "no_text"]
+# 言語切替の前の history.json には、日本語の文字列がそのまま入っている。読み込むときに直す。
+LEGACY_STATUSES = {i18n.STRINGS["status." + code]["ja"]: code for code in STATUSES}
 EXPIRE_SEC = 15 * 60
 
 
@@ -68,12 +95,12 @@ DEFAULT_SETTINGS = {
     "category_labels": dict(DEFAULT_CATEGORY_LABELS),
     "categories": {c: True for c in DEFAULT_CATEGORY_LABELS},  # フィルタの ON/OFF
     "volume": 80,
+    "language": DEFAULT_LANGUAGE,
     "tts_model": TTS_MODEL,  # Fish Audio の model ヘッダ。履歴の「モデル」列に出る
     "tts_reference_id": DEFAULT_VOICE,  # Fish Audio の声（reference_id）
     "export_dir": "",  # MP3 を最後に書き出したフォルダ（次回の保存ダイアログの初期位置）
     "ws_enabled": True,
-    # 待ち受けアドレス。既定はこの PC の中だけ。ほかの機械から送るなら VPN のアドレスか 0.0.0.0 にする
-    "ws_host": "127.0.0.1",
+    "ws_host": DEFAULT_WS_HOST,
     "ws_port": 8765,
     "ws_token": "",  # 空なら初回起動時に生成して保存する
 }
@@ -86,11 +113,11 @@ def valid_category_key(value):
 def clean_category_labels(labels):
     """タグの一覧 {キー: 表示名} を検査して整える。だめなら ValueError。"""
     if not isinstance(labels, dict):
-        raise ValueError("タグの一覧の形が違います")
+        raise ValueError(i18n.t("err.tag_shape"))
     out = {}
     for key, label in labels.items():
         if not valid_category_key(key):
-            raise ValueError(f"タグのキーに使えない文字があります: {key!r}（英小文字・数字・- _ で32文字まで）")
+            raise ValueError(i18n.t("err.tag_key", key=repr(key)))
         label = label.strip() if isinstance(label, str) else ""
         out[key] = label[:40] or key
     out.setdefault(FALLBACK_CATEGORY, DEFAULT_CATEGORY_LABELS[FALLBACK_CATEGORY])
@@ -107,7 +134,7 @@ def optional_name(value):
 def normalize_message(msg):
     """受け取った {text, category, ts} を検査して整える。だめなら ValueError。"""
     if not isinstance(msg, dict) or not isinstance(msg.get("text"), str) or not msg["text"].strip():
-        raise ValueError("text がありません")
+        raise ValueError("text is required")  # 送り手に返る。言語は切り替えない
     category = msg.get("category")
     out = {
         "text": msg["text"],
@@ -183,7 +210,7 @@ def fish_tts(text, out_path, model=TTS_MODEL, reference_id=DEFAULT_VOICE):
     """Fish Audio で opus を作って out_path に保存する。失敗は例外。"""
     key = fish_key()
     if not key:
-        raise RuntimeError("FISH_API_KEY がありません（fish.env か環境変数に入れてください）")
+        raise RuntimeError("FISH_API_KEY is not set (put it in fish.env or the environment)")
     req = build_tts_request(text, model, reference_id, key)
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
@@ -192,7 +219,7 @@ def fish_tts(text, out_path, model=TTS_MODEL, reference_id=DEFAULT_VOICE):
         # 例外の文字列にリクエストヘッダ（キー）は含まれないが、念のため自前の文にする
         raise RuntimeError(f"Fish Audio HTTP {e.code}") from None
     if not audio:
-        raise RuntimeError("Fish Audio の応答が空でした")
+        raise RuntimeError("Fish Audio returned an empty response")
     with open(out_path, "wb") as f:
         f.write(audio)
 
@@ -218,7 +245,7 @@ def play_audio(opus_path, get_volume, stop_event):
         capture_output=True,
         creationflags=subprocess.CREATE_NO_WINDOW,
     )
-    alias = "aivoicespeaker"
+    alias = MCI_ALIAS
     _mci(f'open "{wav}" type mpegvideo alias {alias}')
     try:
         vol = None
@@ -269,6 +296,8 @@ class Engine:
             # 新しく増えた項目（声のID、新しいカテゴリなど）を、手で書き換えられるようにファイルへ書き出す
             self.update_settings()
         self.history = self._load_json(self.history_path, [])
+        for h in self.history:  # 言語切替の前の履歴は、状態が日本語の文字列で入っている
+            h["status"] = LEGACY_STATUSES.get(h.get("status"), h.get("status"))
         self.state = "idle"
         self.pending = 0
         self._replays = queue.Queue()
@@ -302,6 +331,8 @@ class Engine:
             for k in ("ws_host", "ws_token", "tts_model", "tts_reference_id", "export_dir"):
                 if isinstance(saved.get(k), str) and saved[k].strip():
                     s[k] = saved[k].strip()
+            if saved.get("language") in i18n.LANGUAGES:
+                s["language"] = saved["language"]
             if isinstance(saved.get("ws_port"), int) and 0 < saved["ws_port"] < 65536:
                 s["ws_port"] = saved["ws_port"]
             if isinstance(saved.get("volume"), (int, float)):
@@ -314,14 +345,25 @@ class Engine:
             s["categories"] = {
                 c: on[c] if isinstance(on.get(c), bool) else True for c in s["category_labels"]
             }
+        i18n.set_language(s["language"])
         return s
 
     def category_keys(self):
         return list(self.settings["category_labels"])
 
     def category_label(self, key):
-        """タグの表示名。消されたタグ（古い履歴に残っているもの）はキーをそのまま返す。"""
-        return self.settings["category_labels"].get(key, key)
+        """タグの表示名。消されたタグ（古い履歴に残っているもの）はキーをそのまま返す。
+
+        組み込みのタグで、表示名を既定から変えていないものは、今の言語の名前で返す。
+        """
+        label = self.settings["category_labels"].get(key, key)
+        if key in BUILTIN_CATEGORIES and label in i18n.every("cat." + key):
+            return i18n.t("cat." + key)
+        return label
+
+    def category_labels(self):
+        """画面に出す {キー: 表示名}（今の言語で）。"""
+        return {k: self.category_label(k) for k in self.settings["category_labels"]}
 
     def set_category_labels(self, labels):
         """タグの一覧を入れ替える（追加・削除・表示名の変更・並べ替え）。だめなら ValueError。
@@ -345,6 +387,7 @@ class Engine:
                     self.settings["categories"].update(v)
                 else:
                     self.settings[k] = v
+            i18n.set_language(self.settings["language"])
             self._save_json(self.settings_path, self.settings)
             self._settings_mtime = self._mtime(self.settings_path)
 
@@ -418,11 +461,11 @@ class Engine:
         履歴とキャッシュには、外から届いたものと同じように残る。
         """
         if not isinstance(text, str) or not text.strip():
-            raise ValueError("文章が空です")
+            raise ValueError(i18n.t("err.empty_text"))
         if category not in self.settings["category_labels"]:
             category = FALLBACK_CATEGORY
         entry = self._add_history(
-            text.strip(), category, "待ち", "app", req_model=optional_name(model)
+            text.strip(), category, "waiting", "app", req_model=optional_name(model)
         )
         log(self.base, f"composed [{category}] {entry['text'][:40]!r}")
         self._replays.put(entry["id"])
@@ -446,12 +489,12 @@ class Engine:
         return None
 
     def default_export_name(self, entry_id):
-        """MP3 書き出しの既定のファイル名: voice_日付-時刻_カテゴリ_モデル.mp3"""
+        """MP3 書き出しの既定のファイル名: <EXPORT_PREFIX>_日付-時刻_カテゴリ_モデル.mp3"""
         entry = next((h for h in self.history if h["id"] == entry_id), None)
         if not entry:
-            return "voice.mp3"
+            return EXPORT_PREFIX + ".mp3"
         stamp = re.sub(r"[^0-9 ]", "", entry["time"]).replace(" ", "-")  # 20261212-041503
-        parts = ["voice", stamp, entry["category"], entry.get("model") or ""]
+        parts = [EXPORT_PREFIX, stamp, entry["category"], entry.get("model") or ""]
         name = "_".join(p for p in parts if p)
         return re.sub(r'[\\/:*?"<>|\s]', "-", name) + ".mp3"
 
@@ -459,7 +502,7 @@ class Engine:
         """履歴の1件の音声キャッシュを MP3 に変換して dest に保存する。失敗は例外。"""
         src = self.audio_path(entry_id)
         if not src:
-            raise FileNotFoundError("この履歴の音声は残っていません")
+            raise FileNotFoundError(i18n.t("err.no_audio"))
         tmp = dest + ".part"  # 途中で失敗しても、書きかけの MP3 を残さない
         try:
             subprocess.run(
@@ -579,7 +622,7 @@ class Engine:
                 return True
             entry = next((h for h in self.history if h["id"] == entry_id), None)
             if entry:
-                if entry["status"] != "待ち":  # 「待ち」は画面で書いたばかりの文章（compose）
+                if entry["status"] != "waiting":  # waiting は画面で書いたばかりの文章（compose）
                     log(self.base, f"replay [{entry['category']}] {entry['text'][:40]!r}")
                 self._speak(entry)
             return True
@@ -624,15 +667,15 @@ class Engine:
                 continue
             self._move_done(path)
             if not enabled:
-                self._add_history(text, category, "OFF中で破棄", source, ip, **req)
+                self._add_history(text, category, "discarded_off", source, ip, **req)
                 log(self.base, f"discarded (speech OFF) [{category}] {via} {text[:40]!r}")
                 continue
             if not cats.get(category, True):
-                self._add_history(text, category, "フィルタ除外", source, ip, **req)
+                self._add_history(text, category, "filtered", source, ip, **req)
                 log(self.base, f"filtered out [{category}] {via} {text[:40]!r}")
                 continue
             log(self.base, f"accepted [{category}] {via} {text[:40]!r}")
-            self._speak(self._add_history(text, category, "待ち", source, ip, **req))
+            self._speak(self._add_history(text, category, "waiting", source, ip, **req))
             return True
         return False
 
@@ -654,7 +697,7 @@ class Engine:
                 return
         log(self.base, f"replay with model {model}: regenerating {src['text'][:40]!r}")
         entry = self._add_history(
-            src["text"], src["category"], "待ち", src.get("source"), src.get("ip"),
+            src["text"], src["category"], "waiting", src.get("source"), src.get("ip"),
             req_model=model, req_voice=voice,
         )
         entry["regen_of"] = src["id"]  # 履歴で元の発話と区別するための印
@@ -667,10 +710,10 @@ class Engine:
         try:
             if not path or not os.path.exists(path):
                 self._set_state("generating")
-                self._set_status(entry, "生成中")
+                self._set_status(entry, "generating")
                 spoken = clean_for_speech(entry["text"])
                 if not spoken:
-                    self._set_status(entry, "読む文字なし")
+                    self._set_status(entry, "no_text")
                     return
                 audio = entry["id"] + ".opus"
                 path = os.path.join(self.cache_dir, audio)
@@ -691,22 +734,22 @@ class Engine:
                     f" voice {voice or 'default'}{' [requested]' if entry.get('req_voice') else ''})",
                 )
             if self._stop_play.is_set():
-                self._set_status(entry, "停止")
+                self._set_status(entry, "stopped")
                 log(self.base, "stopped before playback")
                 return
             self._set_state("playing")
-            self._set_status(entry, "再生中")
+            self._set_status(entry, "playing")
             t0 = time.time()
             result = self.player(path, lambda: self.settings["volume"], self._stop_play)
             dur = time.time() - t0
             if result == "stopped":
-                self._set_status(entry, "停止")
+                self._set_status(entry, "stopped")
                 log(self.base, f"playback stopped by user after {dur:.1f}s")
             else:
-                self._set_status(entry, "再生済み")
+                self._set_status(entry, "played")
                 log(self.base, f"playback finished: {dur:.1f}s at volume {self.settings['volume']}")
         except Exception as e:
-            self._set_status(entry, "失敗")
+            self._set_status(entry, "failed")
             log(self.base, f"speak failed: {type(e).__name__}: {e}")
 
     def _discard(self, path):

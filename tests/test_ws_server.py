@@ -115,13 +115,15 @@ class WsServerTest(unittest.TestCase):
     def test_connection_count_is_reported(self):
         self.talk(['{"text": "a"}'], params={"token": self.ws.token})
         self.ws.stop()
-        texts = []
+        counts = []
         while not self.engine.events.empty():
             ev = self.engine.events.get()
-            if ev[0] == "ws":
-                texts.append(ev[1])
-        self.assertIn("接続 1", " / ".join(texts))
-        self.assertTrue(texts[-1].endswith("接続 0"))
+            if ev[0] == "ws":  # ("ws", ポート, 接続数, エラー)
+                self.assertEqual(ev[1], self.ws.port)
+                self.assertIsNone(ev[3])
+                counts.append(ev[2])
+        self.assertIn(1, counts)
+        self.assertEqual(counts[-1], 0)
 
     def test_token_never_appears_in_log(self):
         self.talk(['{"text": "a"}'], params={"token": self.ws.token})

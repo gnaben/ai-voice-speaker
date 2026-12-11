@@ -14,6 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import engine as eng  # noqa: E402
+import i18n  # noqa: E402
 
 
 TEST_TAGS = {
@@ -70,7 +71,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(len(self.played), 1)
         self.assertEqual(os.listdir(self.engine.queue_dir), [])
         self.assertEqual(os.listdir(self.engine.done_dir), ["a.json"])
-        self.assertEqual(self.engine.history[-1]["status"], "再生済み")
+        self.assertEqual(self.engine.history[-1]["status"], "played")
 
     def test_part_files_are_ignored(self):
         self.put("a.json.part")
@@ -98,7 +99,7 @@ class EngineTest(unittest.TestCase):
         self.drain()
         self.assertEqual(self.spoken, ["質問"])
         self.assertEqual(
-            [h["status"] for h in self.engine.history], ["フィルタ除外", "再生済み"]
+            [h["status"] for h in self.engine.history], ["filtered", "played"]
         )
 
     def test_unknown_category_becomes_other(self):
@@ -114,7 +115,7 @@ class EngineTest(unittest.TestCase):
         self.drain()
         self.assertEqual(self.spoken, [])
         self.assertEqual(os.listdir(self.engine.queue_dir), [])
-        self.assertEqual(self.engine.history[-1]["status"], "OFF中で破棄")
+        self.assertEqual(self.engine.history[-1]["status"], "discarded_off")
 
     def test_off_with_keep_holds_then_speaks(self):
         self.engine.update_settings(enabled=False, keep_when_off=True)
@@ -148,7 +149,7 @@ class EngineTest(unittest.TestCase):
         self.engine.replay(self.engine.history[-1]["id"])
         self.drain()
         self.assertEqual(self.spoken, ["雑談"])
-        self.assertEqual(self.engine.history[-1]["status"], "再生済み")
+        self.assertEqual(self.engine.history[-1]["status"], "played")
 
     def test_clear_queue(self):
         self.put("a.json")
@@ -164,7 +165,7 @@ class EngineTest(unittest.TestCase):
         self.engine.tts = failing
         self.put("a.json")
         self.drain()
-        self.assertEqual(self.engine.history[-1]["status"], "失敗")
+        self.assertEqual(self.engine.history[-1]["status"], "failed")
         self.assertEqual(self.engine.history[-1]["model"], "drama-3")
         self.assertEqual(os.listdir(self.engine.queue_dir), [])
 
@@ -210,7 +211,7 @@ class EngineTest(unittest.TestCase):
 
     def test_old_history_without_source_still_loads_and_replays(self):
         old = [{"id": "1-1", "time": "2026-12-12 03:28:32", "category": "report",
-                "text": "昔の履歴", "status": "再生済み", "audio": None}]
+                "text": "昔の履歴", "status": "played", "audio": None}]
         with open(self.engine.history_path, "w", encoding="utf-8") as f:
             json.dump(old, f, ensure_ascii=False)
         again = self.make()
@@ -219,7 +220,7 @@ class EngineTest(unittest.TestCase):
         while again._step():
             pass
         self.assertEqual(self.spoken, ["昔の履歴"])
-        self.assertEqual(again.history[0]["status"], "再生済み")
+        self.assertEqual(again.history[0]["status"], "played")
 
     def test_ip_from_ws_is_recorded(self):
         self.engine.enqueue({"text": "a", "source_ip": "9.9.9.9"}, "198.51.100.7")
@@ -360,13 +361,13 @@ class EngineTest(unittest.TestCase):
         self.put("a.json", "その一", "room-a")
         self.drain()
         self.assertEqual(self.engine.history[-1]["category"], "room-a")
-        self.assertEqual(self.engine.history[-1]["status"], "再生済み")
+        self.assertEqual(self.engine.history[-1]["status"], "played")
         self.engine.update_settings(categories={"room-a": False})
         self.put("b.json", "その二", "room-a")
         self.put("c.json", "その三", "room-b")
         self.drain()
         self.assertEqual(self.spoken, ["その一", "その三"])
-        self.assertEqual([h["status"] for h in self.engine.history][1:], ["フィルタ除外", "再生済み"])
+        self.assertEqual([h["status"] for h in self.engine.history][1:], ["filtered", "played"])
 
     def test_set_category_labels_add_rename_delete(self):
         self.engine.update_settings(categories={"chat": False})
@@ -451,7 +452,7 @@ class EngineTest(unittest.TestCase):
         new = self.engine.history[1]
         self.assertEqual(new["regen_of"], first["id"])
         self.assertEqual((new["text"], new["category"], new["source"]), ("こんにちは", "room-a", "folder"))
-        self.assertEqual((new["model"], new["status"]), ("s3-pro-free", "再生済み"))
+        self.assertEqual((new["model"], new["status"]), ("s3-pro-free", "played"))
         self.assertNotIn("regen_of", first)
         self.assertNotEqual(new["audio"], first["audio"])
         self.assertEqual(self.engine.settings["tts_model"], "drama-3")  # 設定は変わらない
@@ -502,7 +503,7 @@ class EngineTest(unittest.TestCase):
 
     def test_replay_with_model_works_on_old_history_entry(self):
         old = [{"id": "1-1", "time": "2026-01-02 03:04:05", "category": "report",
-                "text": "昔の履歴", "status": "再生済み", "audio": None}]
+                "text": "昔の履歴", "status": "played", "audio": None}]
         with open(self.engine.history_path, "w", encoding="utf-8") as f:
             json.dump(old, f, ensure_ascii=False)
         again = self.make()
@@ -613,7 +614,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(h["id"], entry_id)
         self.assertEqual(self.spoken, ["[明るく] 自分で書いた文。 二行目。"])
         self.assertEqual(h["text"], "[明るく] 自分で書いた文。\n二行目。")  # 履歴は原文（改行も）
-        self.assertEqual((h["category"], h["source"], h["ip"], h["status"]), ("chat", "app", None, "再生済み"))
+        self.assertEqual((h["category"], h["source"], h["ip"], h["status"]), ("chat", "app", None, "played"))
         self.assertEqual((h["model"], h["req_model"]), ("drama-3", None))
         self.assertTrue(os.path.exists(os.path.join(self.engine.cache_dir, h["audio"])))
         self.engine.replay(entry_id)  # 履歴からの再生はキャッシュを使う
@@ -625,7 +626,7 @@ class EngineTest(unittest.TestCase):
         self.engine.compose("OFF でも鳴らす", "chat")
         self.drain()
         self.assertEqual(self.spoken, ["OFF でも鳴らす"])
-        self.assertEqual(self.engine.history[-1]["status"], "再生済み")
+        self.assertEqual(self.engine.history[-1]["status"], "played")
 
     def test_compose_with_model_and_unknown_category(self):
         self.engine.compose("モデルを選ぶ", "no-such-tag", " s3-pro ")
@@ -645,6 +646,78 @@ class EngineTest(unittest.TestCase):
         self.engine.enqueue({"text": "なりすまし2", "source": "app"}, "198.51.100.7")
         self.drain()
         self.assertEqual([h["source"] for h in self.engine.history], ["folder", "ws"])
+
+    def test_every_string_has_both_languages_with_the_same_holes(self):
+        import string
+        holes = lambda text: sorted(f[1] for f in string.Formatter().parse(text) if f[1])
+        for name, texts in i18n.STRINGS.items():
+            self.assertEqual(set(texts), set(i18n.LANGUAGES), name)
+            self.assertTrue(all(texts.values()), name)
+            self.assertEqual(holes(texts["ja"]), holes(texts["en"]), name)
+        self.assertEqual(set(i18n.ACTING_TAGS), set(i18n.LANGUAGES))
+        for code in eng.STATUSES:
+            self.assertIn("status." + code, i18n.STRINGS)
+        for source in eng.SOURCES + ["app"]:
+            self.assertIn("source." + source, i18n.STRINGS)
+
+    def test_language_defaults_and_switches_without_restart_and_is_saved(self):
+        self.assertEqual(self.engine.settings["language"], eng.DEFAULT_LANGUAGE)
+        self.assertEqual(i18n.language(), eng.DEFAULT_LANGUAGE)
+        self.engine.update_settings(language="ja")
+        self.assertEqual(i18n.t("stop"), "停止")
+        self.engine.update_settings(language="en")
+        self.assertEqual(i18n.t("stop"), "Stop")
+        with open(self.engine.settings_path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["language"], "en")
+        again = self.make()
+        self.assertEqual(again.settings["language"], "en")
+
+    def test_language_can_be_changed_in_settings_file_while_running(self):
+        self.engine.update_settings(language="en")
+        with open(self.engine.settings_path, encoding="utf-8") as f:
+            saved = json.load(f)
+        saved["language"] = "ja"
+        with open(self.engine.settings_path, "w", encoding="utf-8") as f:
+            json.dump(saved, f)
+        os.utime(self.engine.settings_path, (time.time() + 5, time.time() + 5))
+        self.engine.reload_settings_if_changed()
+        self.assertEqual(self.engine.settings["language"], "ja")
+        self.assertEqual(i18n.language(), "ja")
+        saved["language"] = "xx"  # 知らない言語は、既定の言語として扱う
+        with open(self.engine.settings_path, "w", encoding="utf-8") as f:
+            json.dump(saved, f)
+        os.utime(self.engine.settings_path, (time.time() + 9, time.time() + 9))
+        self.engine.reload_settings_if_changed()
+        self.assertEqual(i18n.language(), eng.DEFAULT_LANGUAGE)
+
+    def test_builtin_tag_names_follow_the_language_unless_renamed(self):
+        self.engine.set_category_labels(eng.default_category_labels("ja"))
+        self.engine.update_settings(language="en")
+        self.assertEqual(self.engine.category_label("chat"), "Chat")
+        self.engine.update_settings(language="ja")
+        self.assertEqual(self.engine.category_label("chat"), "雑談")
+        labels = dict(self.engine.settings["category_labels"], chat="おしゃべり", memo="メモ")
+        self.engine.set_category_labels(labels)
+        self.engine.update_settings(language="en")
+        self.assertEqual(self.engine.category_label("chat"), "おしゃべり")  # 自分で付けた名前はそのまま
+        self.assertEqual(self.engine.category_label("memo"), "メモ")
+        self.assertEqual(self.engine.category_label("other"), "Other")
+        self.assertEqual(self.engine.category_labels()["report"], "Report")
+
+    def test_history_saved_before_language_support_still_shows_its_status(self):
+        old = [{"id": "a", "time": "t", "category": "chat", "text": "x", "status": "再生済み", "audio": None},
+               {"id": "b", "time": "t", "category": "chat", "text": "y", "status": "フィルタ除外", "audio": None}]
+        with open(os.path.join(self.base, "history.json"), "w", encoding="utf-8") as f:
+            json.dump(old, f, ensure_ascii=False)
+        again = self.make()
+        self.assertEqual([h["status"] for h in again.history], ["played", "filtered"])
+
+    def test_error_messages_follow_the_language(self):
+        for lang, expected in (("ja", "文章が空です"), ("en", "The text is empty")):
+            self.engine.update_settings(language=lang)
+            with self.assertRaises(ValueError) as ctx:
+                self.engine.compose("  ")
+            self.assertEqual(str(ctx.exception), expected)
 
     def test_version_is_defined_in_one_place(self):
         self.assertRegex(eng.VERSION, r"^\d+\.\d+\.\d+$")
