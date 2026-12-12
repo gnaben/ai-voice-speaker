@@ -130,6 +130,7 @@ The app speaks each file once, skips files older than 15 minutes, and deletes me
 - **Your own tags**: add them in the app with **Edit tags…**, then list the keys in the pasted block. A key the app does not know is filed under `other`, so nothing is lost if the two lists drift apart.
 - **Several agents**: give each its own tag, and use the filter in the app to choose which ones you hear.
 - **Environment variables instead of the config file**: set `YOMIAGE_TAGVOICE_URL` and `YOMIAGE_TAGVOICE_TOKEN` (or `YOMIAGE_TAGVOICE_FOLDER` for the shared folder). They take precedence over the file.
+- **Commands**: the agent can also switch speech or one tag on and off, set the volume, stop playback and empty the queue: `speak.py --command set_enabled --value false`, `--command set_tag --tag chat --value true`, `--command set_volume --value 40`, `--command stop`, `--command clear_queue`. Nothing else can be changed this way. Over HTTP they always work (the token is the permission). Through a shared folder they work only after you tick **Allow commands from the shared folder** in the app: leave it unticked unless you trust everyone who can write to the folder, because a command can unmute a PC you muted. Tell the agent to send a command only when you ask for it. Details: [README, Commands](../README.md#commands-speech-onoff-tags-volume-stop-clear-queue).
 
 ## Troubleshooting
 
@@ -142,5 +143,7 @@ The labels below are the English ones; the app can also be shown in Japanese.
 | `queued ...` but no sound | Speech is off, the tag is unticked in the filter, or the volume is 0. The Status column of the history row shows why: "Filtered out", "Discarded (speech off)" or "Failed" |
 | The history shows "Failed" | Fish Audio rejected the request: bad API key, unknown model or voice ID, or no credit left. The reason is in `logs/app.log` |
 | `written ...` (shared folder) but nothing in the history | **Watch** is not ticked, the app watches a different folder, or the sync service has not delivered the file yet. Check that the file appears in the folder on the speaker machine. The words next to the checkbox in the Shared folder section show the state |
+| A command sent through the shared folder changes nothing, and the history shows "Refused (not allowed)" | **Allow commands from the shared folder** is not ticked in the app. Tick it and send the command again; a refused command is not run later |
+| `the app refused the message: unknown tag: ...` | `set_tag` named a tag key the app does not have. The keys are listed in **Edit tags…** |
 | The file arrives but is not spoken, and the history has no row | The file was older than 15 minutes, larger than 64 KB, not valid JSON, or had an `id` that was already spoken. `logs/app.log` has a line starting with `shared:` that says which |
 | Nothing arrives and nothing is printed | The command was run with `-q`. Run it once without `-q` to see the error |

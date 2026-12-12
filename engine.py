@@ -21,13 +21,14 @@ import uuid
 from datetime import datetime
 
 import i18n
+from commands import TYPE_COMMAND, describe, message_type
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 # ==== ここから: この置き場所ごとに変えてよい値 ====
 # アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
 APP_NAME = "yomiage-tagvoice"
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 # 二重起動を見つけるための名前（Windows）、MP3 の既定ファイル名の頭、再生に使う内部の名前（Windows）
 MUTEX_NAME = "Local\\YomiageTagvoice"
 EXPORT_PREFIX = "voice"
@@ -76,7 +77,9 @@ DEFAULT_CATEGORY_LABELS = default_category_labels()
 SOURCES = ["ws", "http", "folder", "shared"]
 # 履歴の「状態」。history.json にはこの英字のまま入り、画面では i18n の status.<値> で表示する。
 STATUSES = ["waiting", "generating", "playing", "played", "stopped", "failed",
-            "filtered", "discarded_off", "no_text"]
+            "filtered", "discarded_off", "no_text",
+            # コマンド（commands.py）の行。実行したもの / 共有フォルダの許可が無くて断ったもの
+            "command_done", "command_refused"]
 # 言語切替の前の history.json には、日本語の文字列がそのまま入っている。読み込むときに直す。
 LEGACY_STATUSES = {i18n.STRINGS["status." + code]["ja"]: code for code in STATUSES}
 EXPIRE_SEC = 15 * 60
@@ -114,6 +117,9 @@ DEFAULT_SETTINGS = {
     "shared_dir": "",  # 見張るフォルダ。空なら未設定
     "shared_interval": SHARED_INTERVAL_DEFAULT,  # 確かめる間隔（秒）
     "shared_cleanup": True,  # 1時間たった発話ファイルを共有フォルダから消す
+    # 共有フォルダに置かれたコマンド（発話 ON/OFF・音量など）を実行する。既定は断る。
+    # フォルダに書ける人なら誰でもミュートを解除できるようになるので、画面でチェックしたときだけ。
+    "shared_commands": False,
 }
 
 
@@ -144,7 +150,9 @@ def optional_name(value):
 
 def normalize_message(msg):
     """受け取った {text, category, ts} を検査して整える。だめなら ValueError。"""
-    if not isinstance(msg, dict) or not isinstance(msg.get("text"), str) or not msg["text"].strip():
+    if message_type(msg) == TYPE_COMMAND:  # コマンドは発話のキューには入れない
+        raise ValueError("a command cannot be queued as speech")
+    if not isinstance(msg.get("text"), str) or not msg["text"].strip():
         raise ValueError("text is required")  # 送り手に返る。言語は切り替えない
     category = msg.get("category")
     out = {
@@ -402,7 +410,8 @@ class Engine:
         s = json.loads(json.dumps(DEFAULT_SETTINGS))
         saved = self._load_json(self.settings_path, {})
         if isinstance(saved, dict):
-            for k in ("enabled", "keep_when_off", "ws_enabled", "shared_enabled", "shared_cleanup"):
+            for k in ("enabled", "keep_when_off", "ws_enabled", "shared_enabled", "shared_cleanup",
+                      "shared_commands"):
                 if isinstance(saved.get(k), bool):
                     s[k] = saved[k]
             for k in ("ws_host", "ws_token", "tts_model", "tts_reference_id", "export_dir"):
@@ -533,6 +542,49 @@ class Engine:
         log(self.base, f"queue cleared: {n} item(s)")
         return n
 
+    def run_command(self, cmd, source, ip=None):
+        """検査済みのコマンド（commands.check_command の結果）を実行する。送り手に返す dict を返す。
+
+        どのスレッドから呼んでもよい。設定は鍵の中で書き換えて保存し、画面には ("command",) で
+        知らせる（画面の部品は、Tk のスレッドが poll() の中で合わせる）。
+        実行したものは履歴に1行残る（いつ・どの経路から・何を）。
+        """
+        name = cmd["command"]
+        reply = {"ok": True, "command": name}
+        if name == "set_enabled":
+            self.update_settings(enabled=cmd["value"])
+            reply["value"] = cmd["value"]
+        elif name == "set_tag":
+            tag = cmd["tag"]
+            with self.lock:
+                known = tag in self.settings["categories"]
+            if not known:  # 無いタグは何もしない。記録だけ残す
+                log(self.base, f"command ignored via {source} from {clean_ip(ip) or 'unknown'}:"
+                               f" {describe(cmd)} (unknown tag)")
+                return {"ok": False, "command": name, "error": "unknown tag: %.40s" % tag}
+            self.update_settings(categories={tag: cmd["value"]})
+            reply.update(tag=tag, value=cmd["value"])
+        elif name == "set_volume":
+            self.update_settings(volume=cmd["value"])
+            reply["value"] = cmd["value"]
+        elif name == "stop":
+            reply["stopped"] = self.state != "idle"
+            self.stop_playback()
+        elif name == "clear_queue":
+            reply["cleared"] = self.clear_queue()
+        else:  # check_command を通っていれば来ない
+            return {"ok": False, "command": name, "error": "unknown command"}
+        self._add_history(describe(cmd), "", "command_done", source, clean_ip(ip), kind="command")
+        log(self.base, f"command done via {source} from {clean_ip(ip) or 'unknown'}: {describe(cmd)}")
+        self.events.put(("command",))
+        return reply
+
+    def refuse_command(self, cmd, source, ip=None):
+        """許可が無くて実行しなかったコマンドを、履歴とログに残す（後から気づけるように）。"""
+        self._add_history(describe(cmd), "", "command_refused", source, clean_ip(ip), kind="command")
+        log(self.base, f"command refused via {source} from {clean_ip(ip) or 'unknown'}:"
+                       f" {describe(cmd)} (commands from this route are not allowed)")
+
     def replay(self, entry_id):
         self._replays.put(entry_id)
 
@@ -650,7 +702,7 @@ class Engine:
         self.events.put(("state", state, self.pending))
 
     def _add_history(self, text, category, status, source, ip=None, audio=None,
-                     req_model=None, req_voice=None):
+                     req_model=None, req_voice=None, kind=None):
         with self.lock:  # 画面のスレッドからも呼ばれるので、番号は鍵の中で進める
             self._seq += 1
             seq = self._seq
@@ -670,6 +722,8 @@ class Engine:
             "status": status,
             "audio": audio,
         }
+        if kind:  # "command": 発話ではなくコマンドの行。再生はできない
+            entry["kind"] = kind
         with self.lock:
             self.history.append(entry)
             del self.history[:-HISTORY_MAX]
@@ -711,7 +765,7 @@ class Engine:
                 self._regenerate(*entry_id)
                 return True
             entry = next((h for h in self.history if h["id"] == entry_id), None)
-            if entry:
+            if entry and entry.get("kind") != "command":  # コマンドの行は読み上げない
                 if entry["status"] != "waiting":  # waiting は画面で書いたばかりの文章（compose）
                     log(self.base, f"replay [{entry['category']}] {entry['text'][:40]!r}")
                 self._speak(entry)
@@ -736,6 +790,11 @@ class Engine:
             try:
                 with open(path, encoding="utf-8-sig") as f:
                     msg = json.load(f)
+                if message_type(msg) == TYPE_COMMAND:
+                    # queue\\ はコマンドの入り口にしない。ここは同期や共有で外から書ける場所に
+                    # されていることがあり、共有フォルダの許可チェックの抜け道になるため。
+                    # それに、ここは前の発話が終わってから読むので、stop が間に合わない。
+                    raise ValueError("commands are not accepted through the queue folder")
                 text = str(msg["text"]).strip()
                 if not text:
                     raise ValueError("empty text")
@@ -772,7 +831,7 @@ class Engine:
     def _regenerate(self, entry_id, model):
         src = next((h for h in self.history if h["id"] == entry_id), None)
         model = optional_name(model)
-        if not src or not model:
+        if not src or not model or src.get("kind") == "command":
             return
         # 声は元の発話のものを引き継ぐ（まだ生成していなければ、指定か今の設定）
         voice = src.get("reference_id") or src.get("req_voice") or self.settings["tts_reference_id"]

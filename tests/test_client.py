@@ -141,6 +141,65 @@ class SpeakClientTest(unittest.TestCase):
         self.assertIn("could not write to the shared folder", err)
         self.assertEqual(self.run_speak("-q", "--folder", missing, "a"), (0, "", ""))
 
+    def test_command_over_http_is_run_and_the_result_is_printed(self):
+        args = ("--url", self.url, "--token", self.ws.token)
+        self.assertEqual(self.run_speak(*args, "--command", "set_enabled", "--value", "false"),
+                         (0, "done set_enabled value=false\n", ""))
+        self.assertFalse(self.engine.settings["enabled"])
+        self.assertEqual(self.run_speak(*args, "--command", "set_enabled", "--value", "on")[0], 0)
+        self.assertTrue(self.engine.settings["enabled"])
+        self.assertEqual(self.run_speak(*args, "--command", "set_tag", "--tag", "chat", "--value", "off")[1],
+                         'done set_tag tag="chat" value=false\n')
+        self.assertFalse(self.engine.settings["categories"]["chat"])
+        self.assertEqual(self.run_speak(*args, "--command", "set_volume", "--value", "250")[1],
+                         "done set_volume value=100\n")
+        self.assertEqual(self.engine.settings["volume"], 100)
+        self.assertEqual(self.run_speak(*args, "--command", "stop")[1], "done stop stopped=false\n")
+        self.engine.enqueue({"text": "待ち"})
+        self.assertEqual(self.run_speak(*args, "--command", "clear_queue")[1], "done clear_queue cleared=1\n")
+        self.assertEqual(self.queued(), [])
+        self.assertEqual([h["source"] for h in self.engine.history], ["http"] * 6)
+
+    def test_command_errors_are_reported(self):
+        args = ("--url", self.url, "--token", self.ws.token)
+        code, out, err = self.run_speak(*args, "--command", "set_tag", "--tag", "nosuch", "--value", "true")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("unknown tag: nosuch", err)
+        for argv, part in ((("--command", "set_enabled"), "--value true or --value false"),
+                           (("--command", "set_enabled", "--value", "maybe"), "--value true or --value false"),
+                           (("--command", "set_tag", "--value", "true"), "--tag"),
+                           (("--command", "set_volume", "--value", "loud"), "0 to 100"),
+                           (("--command", "stop", "余計な文"), "not both")):
+            code, out, err = self.run_speak(*args, *argv)
+            self.assertEqual((code, out), (1, ""), argv)
+            self.assertIn(part, err)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            speak.main([*args, "--command", "set_voice", "--value", "x"])  # 許可リストに無い
+        self.assertEqual(self.engine.history, [])
+        self.assertEqual(self.run_speak("-q", *args, "--command", "set_volume", "--value", "loud"), (0, "", ""))
+
+    def test_command_through_the_shared_folder(self):
+        import shared_folder as sf
+
+        folder = os.path.join(self.tmp.name, "drive")
+        os.makedirs(folder)
+        code, out, err = self.run_speak("--folder", folder, "--command", "set_volume", "--value", "30")
+        self.assertEqual((code, err), (0, ""))
+        name = out.split()[1]
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            written = json.load(f)
+        self.assertEqual({k: v for k, v in written.items() if k != "id"},
+                         {"type": "command", "command": "set_volume", "value": 30})
+        self.assertTrue(name.endswith(written["id"][:8] + ".json"))
+        shared = sf.SharedFolder(self.engine)
+        shared.scan(folder)  # 許可していない間は実行しない
+        self.assertEqual(self.engine.settings["volume"], 80)
+        self.engine.update_settings(shared_commands=True)
+        self.run_speak("--folder", folder, "--command", "set_volume", "--value", "31")
+        shared.scan(folder)
+        self.assertEqual(self.engine.settings["volume"], 31)
+        self.assertEqual([h["status"] for h in self.engine.history], ["command_refused", "command_done"])
+
     def test_quiet_never_fails_and_prints_nothing(self):
         for argv in (("-q", "a"), ("-q", "--url", "http://127.0.0.1:9", "--token", "t", "--timeout", "1", "a"),
                      ("-q", "--url", self.url, "--token", self.ws.token, "届く")):

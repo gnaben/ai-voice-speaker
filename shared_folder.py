@@ -7,6 +7,10 @@ WebSocket や HTTP で届いたものと同じ処理になる。
 
 ネットワークは使わない。見るのは手元のフォルダだけで、同期は Drive などのアプリに任せる。
 
+コマンド（"type": "command"。発話 ON/OFF・音量など。commands.py）のファイルは、設定の
+shared_commands が True のときだけ実行する（画面の「共有フォルダからのコマンドを許可」）。
+既定では断って、履歴に「拒否」と残す。期限・重複の見分け・片付けは発話と同じ。
+
 queue\\ の監視との違い:
 - queue\\ はこのアプリの中の置き場。置かれたファイルはすぐ読んで done\\ に移す。
 - 共有フォルダはほかの端末とも同期される場所。読むときは何も変えない（消さない・動かさない）。
@@ -19,6 +23,7 @@ import re
 import threading
 import time
 
+from commands import check_command, is_command
 from engine import EXPIRE_SEC, log, normalize_message
 
 # 1ファイルの大きさと、読み上げる文章の長さの上限
@@ -62,16 +67,31 @@ def check_message(msg, name):
     ts = msg.get("ts")
     if ts is not None and (isinstance(ts, bool) or not isinstance(ts, (str, int, float))):
         raise ValueError("ts must be a string or a number")
+    key, msg_id = message_key(msg, name)
+    return normalize_message(msg), key, msg_id
+
+
+def message_key(msg, name):
+    """重複を見分ける鍵と id。id が無い・使えない形のときは、ファイル名を鍵にする。"""
     msg_id = msg.get("id")
     if isinstance(msg_id, int) and not isinstance(msg_id, bool):
         msg_id = str(msg_id)
     if isinstance(msg_id, str) and ID_RE.match(msg_id.strip()):
         msg_id = msg_id.strip()
-        key = "id:" + msg_id
-    else:
-        msg_id = None
-        key = "file:" + name
-    return normalize_message(msg), key, msg_id
+        return "id:" + msg_id, msg_id
+    return "file:" + name, None
+
+
+def check_file(msg, name):
+    """発話でもコマンドでも検査する。(種類, 整えた中身, 鍵, id) を返す。だめなら ValueError。
+
+    種類は "command" か "speak"。
+    """
+    if is_command(msg):
+        cmd = check_command(msg)
+        return ("command", cmd) + message_key(msg, name)
+    out, key, msg_id = check_message(msg, name)
+    return "speak", out, key, msg_id
 
 
 class SharedFolder:
@@ -189,7 +209,7 @@ class SharedFolder:
                           f" ({type(e).__name__})")
             return False
         try:
-            out, key, msg_id = check_message(msg, name)
+            kind, out, key, msg_id = check_file(msg, name)
         except ValueError as e:
             rec["done"], rec["ours"] = True, False
             log(base, f"shared: rejected {name}: {e}")
@@ -198,6 +218,12 @@ class SharedFolder:
         if key in self.seen:
             rec["done"] = True
             log(base, f"shared: already handled, skipped: {name}")
+            return False
+        if kind == "command":
+            self._command(out, name, key)
+            rec["done"] = True
+            self.seen[key] = now  # 断ったものも記録する。後で許可しても、さかのぼっては実行しない
+            self._save_seen(now)
             return False
         # queue\ の中でも元の順番になるように、更新時刻を必ず前の1件より後にする
         stamp = min(mtime, now)
@@ -215,11 +241,22 @@ class SharedFolder:
         log(base, f"shared: queued {name} ({key})")
         return True
 
+    def _command(self, cmd, name, key):
+        """コマンドのファイル1つ。画面で許可してあるときだけ実行する。"""
+        with self.engine.lock:
+            allowed = self.engine.settings["shared_commands"]
+        if not allowed:
+            self.engine.refuse_command(cmd, "shared")
+            log(self.engine.base, f"shared: command refused (not allowed in the app): {name} ({key})")
+            return
+        reply = self.engine.run_command(cmd, "shared")
+        log(self.engine.base, f"shared: command {'done' if reply['ok'] else 'not done'}: {name} ({key})")
+
     def _clean_up(self, rec, name, path, size):
         """古くなった発話ファイルを共有フォルダから消す。発話ファイルと確かめられたものだけ。"""
         if rec["ours"] is None:  # 期限切れで中身を見ていないもの。ここで確かめる
             try:
-                check_message(read_message_file(path), name)
+                check_file(read_message_file(path), name)
                 rec["ours"] = True
             except (OSError, ValueError):
                 rec["ours"] = False

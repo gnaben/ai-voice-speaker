@@ -99,7 +99,7 @@ class App:
         self.composer = None
         self._vol_job = None
         root.title(eng.APP_TITLE)
-        root.geometry("1040x780")
+        root.geometry("1040x810")
         root.minsize(520, 400)
         self.build()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -210,6 +210,13 @@ class App:
             "tip.shared.status").pack(side="left", padx=(16, 0))
         tip(self, ttk.Label(row, text=t("shared.warning"), foreground="#b00020"),
             "tip.shared.warning").pack(side="right")
+        row = ttk.Frame(shared)
+        row.pack(fill="x", pady=(6, 0))
+        self.shared_commands = tk.BooleanVar(value=s["shared_commands"])
+        tip(self, ttk.Checkbutton(
+            row, text=t("shared.commands"), variable=self.shared_commands,
+            command=lambda: engine.update_settings(shared_commands=self.shared_commands.get()),
+        ), "tip.shared.commands").pack(side="left")
 
         ctl = ttk.Frame(root, padding=8)
         ctl.pack(fill="x")
@@ -250,7 +257,7 @@ class App:
         cols = ("time", "category", "source", "ip", "model", "status", "text")
         self.tree = ttk.Treeview(hist, columns=cols, show="headings", selectmode="browse")
         for col, width in (("time", 130), ("category", 100), ("source", 100), ("ip", 110),
-                           ("model", 150), ("status", 110), ("text", 300)):
+                           ("model", 150), ("status", 140), ("text", 300)):
             self.tree.heading(col, text=t("col." + col))
             self.tree.column(col, width=width, stretch=(col == "text"))
         sb = ttk.Scrollbar(hist, command=self.tree.yview)
@@ -501,7 +508,25 @@ class App:
         self.shared_on.set(s["shared_enabled"])
         self.shared_interval.set(str(s["shared_interval"]))
         self.shared_cleanup.set(s["shared_cleanup"])
+        self.shared_commands.set(s["shared_commands"])
         self.show_shared()
+
+    def show_command_result(self):
+        """コマンド（commands.py）が設定を変えたとき、変わりうる部品だけを今の設定に合わせる。
+
+        発話 ON/OFF・タグのチェック・音量だけ。書きかけのモデルや声の欄には触らない。
+        """
+        s = self.engine.settings
+        self.enabled.set(s["enabled"])
+        for c, v in self.cats.items():
+            if c in s["categories"]:
+                v.set(s["categories"][c])
+        self.sync_preset()
+        if self._vol_job:  # 手でつまみを動かした直後の保存が、コマンドの値を上書きしないように
+            self.root.after_cancel(self._vol_job)
+            self._vol_job = None
+        self.volume.set(s["volume"])
+        self.vol_label.config(text=str(s["volume"]))
 
     # ---- 音量 ----
     def on_volume(self, _value):
@@ -626,7 +651,9 @@ class App:
                 "", "end", iid=h["id"],
                 values=(
                     h["time"],
-                    self.engine.category_label(h["category"]),
+                    # コマンドの行（発話 ON/OFF・音量など）にはタグが無い
+                    t("command.label") if h.get("kind") == "command"
+                    else self.engine.category_label(h["category"]),
                     self.source_label(h),
                     # アプリの画面で書いた文章と、共有フォルダのファイルには送信元が無い
                     h.get("ip") or t("dash" if h.get("source") in ("app", "shared") else "unknown_ip"),
@@ -664,6 +691,8 @@ class App:
                     self.show_ws()
                 elif ev[0] == "shared":
                     self.show_shared()
+                elif ev[0] == "command":
+                    self.show_command_result()
         except queue.Empty:
             pass
         if history_changed:

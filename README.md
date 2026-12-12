@@ -19,6 +19,7 @@ This app was called **ai-voice-speaker** until version 0.3.0, and the old reposi
 *The main window. Everything in the screenshots on this page is made-up sample data: the voice field is empty and the sender addresses are documentation examples (192.0.2.x). The screenshots were taken before version 0.6.0 and do not show the Shared folder section, which sits between Voice and Volume.*
 
 - Receives text over HTTP, WebSocket, a watched folder, or JSON files dropped into a shared, synced folder such as Google Drive
+- The same routes accept a few [commands](#commands-speech-onoff-tags-volume-stop-clear-queue): speech on/off, a tag on/off, volume, stop, clear the queue. Nothing else can be changed from outside.
 - Tags on each message (report, chat, question, alert, ...) and a filter for which tags are spoken
 - Volume, stop, clear queue, history with replay
 - Voice and model can be changed in the window, in `settings.json`, or per message
@@ -28,7 +29,7 @@ This app was called **ai-voice-speaker** until version 0.3.0, and the old reposi
 
 The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`yomiage-tagvoice v0.6.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
+The version is shown in the window title (`yomiage-tagvoice v0.7.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
 
 ## Requirements
 
@@ -211,6 +212,45 @@ The file holds the same JSON as the other routes, plus an `id`:
 
 This is not the same thing as the `queue\` folder of route 3. `queue\` is the app's own working folder on the local disk: every route ends there, files in it are read immediately and moved to `done\`. The shared folder is a place other machines also see, so the app treats it as read-mostly and keeps its bookkeeping elsewhere. Point the shared folder setting at a synced folder, never at `queue\`.
 
+### Commands (speech on/off, tags, volume, stop, clear queue)
+
+Besides text to speak, the app accepts a small set of commands as JSON, so that a sender can mute it, change the volume and so on. A message with `"type": "command"` is a command. A message without `type` (or with `"type": "speak"`) is text to speak, exactly as before.
+
+```json
+{"type": "command", "id": "3f2b8c1e-6d0a-4a57-9a52-0c1d2e3f4a5b", "command": "set_enabled", "value": false}
+{"type": "command", "id": "9a1c0b7e-2f43-4d5a-8b6c-7d8e9f0a1b2c", "command": "set_tag", "tag": "chat", "value": false}
+```
+
+| `command` | Other fields | What it does |
+|---|---|---|
+| `set_enabled` | `value`: `true` / `false` | Speech on / off, the same as the **Speech on** checkbox |
+| `set_tag` | `tag`: a tag key, `value`: `true` / `false` | One tag on / off in the tag filter. A tag the app does not have changes nothing and is noted in the log |
+| `set_volume` | `value`: a number | Volume. Values outside 0 to 100 are pulled to the nearest end |
+| `stop` | none | Stop the message being generated or played at that moment |
+| `clear_queue` | none | Discard everything that is waiting |
+
+- **These five are all there is.** The list is fixed in `commands.py`. The voice, the model, the language, the token, the watched folder and every other setting cannot be changed from outside.
+- **Types are checked strictly.** `value` for `set_enabled` and `set_tag` must be JSON `true` or `false`; `"false"` and `0` are refused, so a mistake cannot switch something the wrong way. An unknown command or a wrong value is not run and is noted in `logs/app.log`.
+- **HTTP and WebSocket: always accepted**, because the sender has already shown the token. The command runs at once, without waiting in the queue, and the reply says what happened: `{"ok": true, "command": "set_volume", "value": 40}` (the value actually set), `{"ok": true, "command": "stop", "stopped": true}`, `{"ok": true, "command": "clear_queue", "cleared": 3}`, or `{"ok": false, "error": "unknown tag: lab"}` (HTTP status 400).
+- **Shared folder: only when you tick "Allow commands from the shared folder"** in the window. It is off by default, because that route has no token: with it on, anyone who can write to the folder can unmute this PC or turn its volume up. While it is unticked, a command file is not run and is listed in the history as **Refused (not allowed)**; ticking the box later does not run it. Command files otherwise follow the same rules as message files: one command per file, the same file name, the `id` is recorded so that a command runs once (also after a restart), files older than 15 minutes are ignored, half-synced files are retried, the size limit is the same, and old files are tidied away after an hour. The sender gets no reply.
+- **The `queue\` folder (route 3): never.** A command file put there is moved to `done\` with `.bad` added and noted in the log. `queue\` is read only after the current message has finished, so `stop` would come too late; and if someone has made `queue\` itself reachable through a share or a sync tool, accepting commands there would be a way around the checkbox above.
+- **The window follows at once.** The checkboxes and the volume slider move to the new values, and the change is saved in `settings.json` like a change made by hand.
+- **Every command that ran is in the history**: the Tag column says **Command**, Route and Sender IP say where it came from, Status says **Done**, and the text is what was done, for example `set_tag chat = off`. The same line goes to `logs/app.log`. Command rows cannot be replayed.
+- A command acts when it is read. `stop` stops what is playing at that moment; it does not cancel messages that are still waiting (`clear_queue` does that).
+- Over HTTP and WebSocket the `id` is optional and is not used: each request is run once and answered.
+
+[`client/speak.py`](client/speak.py) sends commands too:
+
+```bash
+python3 speak.py --command set_enabled --value false
+python3 speak.py --command set_tag --tag chat --value true
+python3 speak.py --command set_volume --value 40
+python3 speak.py --command stop
+python3 speak.py --command clear_queue
+python3 speak.py --folder /path/to/synced/folder --command set_enabled --value false
+```
+
+Over HTTP it prints what the app did (`done set_volume value=40`); with `--folder` it prints the name of the file it wrote.
 ### What happens to a message
 
 - Messages are spoken one at a time in arrival order. Processed files move to `done\` and are deleted after 7 days.
@@ -286,6 +326,7 @@ Rest the mouse on a control for about half a second and a short explanation appe
 | Voice: Model, Voice (reference_id), Apply, Reset to defaults | Model and voice used from the next message on |
 | Shared folder: Watch, Choose folder…, Check every N s | Read JSON files dropped into a synced folder; which folder; how often to look (1 to 60 seconds). The words after the second checkbox show the state: Off / Choose a folder / Cannot open the folder / Watching |
 | Delete message files older than 1 hour from the folder | Tidy the shared folder. Untick to leave every file in place |
+| Allow commands from the shared folder | Also run [command](#commands-speech-onoff-tags-volume-stop-clear-queue) files dropped into the shared folder. Off by default: with it on, anyone who can write to the folder can unmute this PC |
 | Volume | Also applies to audio that is already playing |
 | Stop | Stop the message being generated or played |
 | Clear queue | Discard everything that is waiting |
@@ -298,7 +339,7 @@ Rest the mouse on a control for about half a second and a short explanation appe
 | Server: listening on :8765, connections N | The server is listening on that port, with N WebSocket connections |
 | Copy token | Copy the shared token to the clipboard |
 
-Status values in the history: Waiting, Generating, Playing, Played, Stopped, Failed, Filtered out, Discarded (speech off), Nothing to read.
+Status values in the history: Waiting, Generating, Playing, Played, Stopped, Failed, Filtered out, Discarded (speech off), Nothing to read. Rows for [commands](#commands-speech-onoff-tags-volume-stop-clear-queue) say **Command** in the Tag column and have the status Done or Refused (not allowed).
 
 ## Writing text in the app
 
@@ -329,6 +370,7 @@ Press **Write and speak…** to open a small window where you can type any text 
 | `shared_enabled`, `shared_dir` | Whether to watch a shared folder, and which folder (off and empty by default) |
 | `shared_interval` | Seconds between looks at the shared folder, 1 to 60 (default 3) |
 | `shared_cleanup` | Delete message files from the shared folder one hour after they were written (default `true`) |
+| `shared_commands` | Run command files dropped into the shared folder (default `false`). Commands over HTTP and WebSocket do not depend on this |
 
 The last 200 history entries are kept in `history.json`; audio for the most recent 50 is kept in `cache\`. The ids of messages taken from the shared folder are kept in `shared_seen.json` for 7 days.
 
@@ -361,6 +403,7 @@ Read this before you let another machine send to the app.
 - **The token is the only protection.** Anyone who has it can make your PC speak arbitrary text and spend your Fish Audio credits. Keep it out of chat logs, screenshots and repositories. If it leaks, set `ws_token` to `""` and restart to generate a new one.
 - **Send the token in the `Authorization` header.** `?token=` in the address also works, but addresses tend to end up in shell history and proxy logs.
 - **Anyone who can write to the shared folder can make this PC speak**, and spend your Fish Audio credits, if you turn on the [shared folder](#4-shared-folder-google-drive-and-the-like) route. There is no token on that route: access to the folder is the only protection. Share the folder with as few accounts as possible, give write access only to the sender, and switch **Watch** off when you do not use it. Messages also sit in the sync service's cloud until they are deleted.
+- **[Commands](#commands-speech-onoff-tags-volume-stop-clear-queue) can switch speech and tags on or off, change the volume, stop playback and empty the queue, and nothing else.** Anyone with the token can send them over HTTP or WebSocket. Through the shared folder they are refused unless you tick **Allow commands from the shared folder**; leave it unticked unless you trust everyone who can write to that folder, because a command can unmute a PC you muted on purpose. Every command that ran, and every one refused for lack of that permission, is listed in the history.
 - **`settings.json` and `fish.env` hold secrets** and `history.json`, `shared_seen.json`, `queue\`, `done\`, `cache\` and `logs\` hold everything that was said. They are in `.gitignore`; keep it that way.
 - **Message text is sent to Fish Audio**, a third party. Do not send anything you would not send to them.
 - Windows may ask whether to allow Python through the firewall the first time the app listens on a non-local address. Allow it only on private networks.
@@ -375,6 +418,7 @@ Read this before you let another machine send to the app.
 | `engine.py` | Queue, Fish Audio request, playback, settings, history |
 | `ws_server.py` | HTTP and WebSocket server (aiohttp) |
 | `shared_folder.py` | Watches the shared folder and passes new message files to the queue |
+| `commands.py` | The list of commands and the checks on a command message |
 | `recv_text.py` | Puts JSON from standard input into `queue\` |
 | `client/speak.py` | Sender command, standard library only |
 | `install_task.ps1` | Windows: registers the logon task |

@@ -27,5 +27,6 @@
  "shared_enabled": false,
  "shared_dir": "",
  "shared_interval": 3,
- "shared_cleanup": true
+ "shared_cleanup": true,
+ "shared_commands": false
 }

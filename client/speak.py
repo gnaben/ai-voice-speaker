@@ -20,6 +20,16 @@ to the PC, where the app watches it. Give the folder with --folder, the environm
 YOMIAGE_TAGVOICE_FOLDER, or "folder" in config.json. A folder, when set, is used instead of
 HTTP (unless --url is given on the command line), and no address or token is needed.
 
+Commands: instead of text, --command asks the app to do something. Only these exist:
+    speak.py --command set_enabled --value false      speech off (true: on)
+    speak.py --command set_tag --tag chat --value false   one tag off (true: on)
+    speak.py --command set_volume --value 40          volume, 0 to 100
+    speak.py --command stop                           stop what is playing now
+    speak.py --command clear_queue                    drop everything that is waiting
+Over HTTP the app answers at once with what it did. Through a shared folder (--folder) the
+command only runs when "Allow commands from the shared folder" is ticked in the app, and
+there is no answer.
+
 Exit status: 0 when the app accepted the text, 1 otherwise. With --quiet nothing is
 printed and the exit status is always 0, so a failed send never disturbs the caller.
 """
@@ -31,6 +41,9 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+
+COMMANDS = ("set_enabled", "set_tag", "set_volume", "stop", "clear_queue")
+TRUE_WORDS, FALSE_WORDS = ("true", "on", "yes", "1"), ("false", "off", "no", "0")
 
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "yomiage-tagvoice", "config.json")
 
@@ -68,13 +81,34 @@ def drop(folder, message):
     The file gets a unique "id" (the app uses it to speak each message only once) and is
     written under a .part name first, so the app never reads a half-written file.
     """
-    message = dict(message, id=str(uuid.uuid4()))
+    message = dict(message)
+    message.setdefault("id", str(uuid.uuid4()))
     name = "%s-%s.json" % (time.strftime("%Y%m%d-%H%M%S", time.gmtime()), message["id"][:8])
     part = os.path.join(folder, name + ".part")
     with open(part, "w", encoding="utf-8") as f:
         json.dump(message, f, ensure_ascii=False)
     os.replace(part, os.path.join(folder, name))
     return name
+
+
+def build_command(name, value=None, tag=None):
+    """Build the JSON for one command from command-line words. Raises ValueError when they do not fit."""
+    message = {"type": "command", "id": str(uuid.uuid4()), "command": name}
+    if name in ("set_enabled", "set_tag"):
+        word = (value or "").strip().lower()
+        if word not in TRUE_WORDS + FALSE_WORDS:
+            raise ValueError("--command %s needs --value true or --value false" % name)
+        message["value"] = word in TRUE_WORDS
+    if name == "set_tag":
+        if not tag:
+            raise ValueError("--command set_tag needs --tag <tag key>")
+        message["tag"] = tag
+    if name == "set_volume":
+        try:
+            message["value"] = int(round(float(value)))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("--command set_volume needs --value <0 to 100>") from None
+    return message
 
 
 def main(argv=None):
@@ -86,6 +120,9 @@ def main(argv=None):
     p.add_argument("--url", help="app address, e.g. http://192.0.2.10:8765")
     p.add_argument("--token", help="shared token (prefer the environment variable or the config file)")
     p.add_argument("--folder", help="shared folder watched by the app; write a JSON file there instead of using HTTP")
+    p.add_argument("--command", choices=COMMANDS, help="send a command instead of text")
+    p.add_argument("--value", help="value for --command: true/false, or 0 to 100 for set_volume")
+    p.add_argument("--tag", help="tag key for --command set_tag")
     p.add_argument("--timeout", type=float, default=5.0)
     p.add_argument("-q", "--quiet", action="store_true", help="print nothing and always exit 0")
     a = p.parse_args(argv)
@@ -104,17 +141,25 @@ def main(argv=None):
         folder = None  # an address given on the command line wins over a configured folder
     if not folder and (not url or not token):
         return fail("set YOMIAGE_TAGVOICE_URL and YOMIAGE_TAGVOICE_TOKEN, or create " + CONFIG_PATH)
-    if a.text:
-        text = " ".join(a.text)
+    if a.command:
+        if a.text:
+            return fail("give either text or --command, not both")
+        try:
+            message = build_command(a.command, a.value, a.tag)
+        except ValueError as e:
+            return fail(str(e))
     else:
-        text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-    if not text.strip():
-        return fail("nothing to say")
-    message = {"text": text, "category": a.category, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
-    if a.model:
-        message["model"] = a.model
-    if a.voice:
-        message["voice"] = a.voice
+        if a.text:
+            text = " ".join(a.text)
+        else:
+            text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        if not text.strip():
+            return fail("nothing to say")
+        message = {"text": text, "category": a.category, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+        if a.model:
+            message["model"] = a.model
+        if a.voice:
+            message["voice"] = a.voice
     if folder:
         try:
             name = drop(folder, message)
@@ -130,7 +175,11 @@ def main(argv=None):
     if not reply.get("ok"):
         return fail("the app refused the message: %s" % reply.get("error", "unknown error"))
     if not a.quiet:
-        print("queued", reply.get("id", ""))
+        if a.command:  # e.g. "done set_volume value=40"
+            extra = ["%s=%s" % (k, json.dumps(v)) for k, v in sorted(reply.items()) if k not in ("ok", "command")]
+            print(" ".join(["done", a.command] + extra))
+        else:
+            print("queued", reply.get("id", ""))
     return 0
 
 

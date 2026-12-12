@@ -192,6 +192,30 @@ def speak_via_folder(folder, text, category="other"):
         return False   # never let speech break the real work
 ```
 
+## Commands (speech on/off, tags, volume, stop, clear queue)
+
+The app also accepts a few commands, sent the same way as text (`POST /speak`, a WebSocket frame, or a file in the shared folder) with `"type": "command"`. A message without `type` is text to speak, as before.
+
+| JSON | Effect |
+|---|---|
+| `{"type": "command", "command": "set_enabled", "value": false}` | Speech off (`true`: on) |
+| `{"type": "command", "command": "set_tag", "tag": "chat", "value": false}` | One tag off in the filter (`true`: on) |
+| `{"type": "command", "command": "set_volume", "value": 40}` | Volume, 0 to 100 (clamped) |
+| `{"type": "command", "command": "stop"}` | Stop what is playing now |
+| `{"type": "command", "command": "clear_queue"}` | Discard everything that is waiting |
+
+- **Only send a command when the person asked for that change.** These switch the person's own controls: do not mute, unmute or change the volume on your own initiative.
+- Nothing else exists. You cannot change the voice, the model, the language, the token or any folder this way, and an unknown command is refused.
+- `value` for `set_enabled` and `set_tag` must be a JSON boolean, not a string or a number.
+- Over HTTP and WebSocket the command runs at once and the reply tells you the result: `{"ok": true, "command": "set_volume", "value": 40}`, or `{"ok": false, "error": "unknown tag: lab"}` with HTTP status 400. No `id` is needed.
+- Through the shared folder, write one file per command exactly like a message file (same file name, with an `id`). It runs only if the person has ticked **Allow commands from the shared folder** in the app; otherwise it is refused and listed in the history. You get no reply either way, so tell the person to check the history.
+- With the bundled command: `python3 speak.py --command set_enabled --value false`, `--command set_tag --tag chat --value true`, `--command set_volume --value 40`, `--command stop`, `--command clear_queue`. Add `--folder <path>` to go through the shared folder.
+
+```bash
+curl -sS -m 5 -X POST "http://$HOST:8765/speak" \
+  -H "Authorization: Bearer $YOMIAGE_TAGVOICE_TOKEN" -H "Content-Type: application/json" \
+  -d '{"type": "command", "command": "set_volume", "value": 40}'
+```
 ## Instructions to give an agent
 
 To make an agent speak its replies, paste the block from [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md#3-tell-the-agent-to-use-it) into whatever instruction file that agent reads: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, a Cursor rules file, a system prompt, and so on. The block is the same for all of them.

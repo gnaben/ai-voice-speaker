@@ -72,6 +72,9 @@ STRINGS = {
     "status.filtered": {"ja": "フィルタ除外", "en": "Filtered out"},
     "status.discarded_off": {"ja": "OFF中で破棄", "en": "Discarded (speech off)"},
     "status.no_text": {"ja": "読む文字なし", "en": "Nothing to read"},
+    "status.command_done": {"ja": "実行", "en": "Done"},
+    "status.command_refused": {"ja": "拒否（許可なし）", "en": "Refused (not allowed)"},
+    "command.label": {"ja": "コマンド", "en": "Command"},
     "menu.replay": {"ja": "再生", "en": "Replay"},
     "menu.regen": {"ja": "モデルを変えて再生", "en": "Replay with another model"},
     "menu.copy": {"ja": "テキストをコピー", "en": "Copy text"},
@@ -106,6 +109,10 @@ STRINGS = {
     "shared.cleanup": {
         "ja": "1時間たった発話ファイルをフォルダから消す",
         "en": "Delete message files older than 1 hour from the folder",
+    },
+    "shared.commands": {
+        "ja": "共有フォルダからのコマンドを許可（発話 ON/OFF・タグ・音量・停止・キューを空に）",
+        "en": "Allow commands from the shared folder (speech on/off, tags, volume, stop, clear queue)",
     },
     "shared.status.off": {"ja": "停止中", "en": "Off"},
     "shared.status.unset": {"ja": "フォルダを選んでください", "en": "Choose a folder"},
@@ -244,6 +251,19 @@ STRINGS = {
         "en": "Delete message files from the shared folder one hour after they were written. The deletion is synced "
               "to the other devices. Only files recognized as messages are deleted; nothing else is touched. "
               "Untick to keep every file.",
+    },
+    "tip.shared.commands": {
+        "ja": "チェックすると、共有フォルダに置かれたコマンドの JSON も実行します。できるのは、発話の ON/OFF、"
+              "タグごとの ON/OFF、音量、再生の停止、キューを空にすること、だけです。声・モデル・トークンなどは変えられません。"
+              "注意: フォルダに書き込める人なら誰でも、ミュートの解除や音量を最大にすることができるようになります。"
+              "外している間に届いたコマンドは実行せず、履歴に「拒否」と残します。後からチェックしても、さかのぼって実行はしません。"
+              "WebSocket / HTTP から届くコマンドは、トークンで確かめているので、このチェックに関係なく実行します。",
+        "en": "Tick to also run command files dropped into the shared folder. The only commands are: speech on/off, "
+              "a tag on/off, volume, stop playback, and clear the queue. Voice, model, token and the like cannot be changed. "
+              "Caution: anyone who can write to the folder will then be able to unmute this PC or turn the volume to maximum. "
+              "Commands that arrive while this is unticked are not run and are listed in the history as 'Refused'; "
+              "ticking it later does not run them. Commands over WebSocket / HTTP are checked by the token and run "
+              "whether this is ticked or not.",
     },
     "tip.shared.status": {
         "ja": "共有フォルダの見張りの状態。「フォルダを開けません」は、フォルダが無い、または同期のアプリが動いていないときに出ます。",
