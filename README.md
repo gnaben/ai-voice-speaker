@@ -6,11 +6,11 @@
 
 A small desktop app for Windows and macOS that speaks what your AI assistant says. An assistant running anywhere (another machine, a VM, a container) sends short text messages; the app turns each one into speech with [Fish Audio](https://fish.audio/) and plays it on this PC's speakers.
 
-![How it works: an AI agent sends text with a tag; yomiage-tagvoice passes only the checked tags to Fish Audio, and the audio plays on the PC speakers](docs/images/diagram-en.png)
+![How it works: an AI agent sends JSON (text to speak, or a command) over HTTP / WebSocket, through a shared folder, or into the queue folder; yomiage-tagvoice passes only the checked tags to Fish Audio, and the audio plays on the PC speakers](docs/images/diagram-en.png)
 
-[![Demo video: a chat with an agent on the left, the app speaking each reply on the right](docs/images/demo-thumb.jpg)](docs/images/demo.mp4)
+[![Demo video: JSON files appearing in a shared folder on the left, the app speaking them and following commands on the right](docs/images/demo-thumb.jpg)](docs/images/demo.mp4)
 
-*▶ [Watch the demo (29 seconds, with sound)](docs/images/demo.mp4). It opens GitHub's player. The demo is in Japanese: the agent's replies are spoken one by one, and the reply tagged "chat" stays silent because that tag is unchecked. The chat side is a mock-up; the app window and the voice are real.*
+*▶ [Watch the demo (26 seconds, with sound)](docs/images/demo.mp4). It opens GitHub's player. The demo is in Japanese. An agent drops JSON files into a shared folder: the app picks one up and speaks it, a command file switches the "chat" tag off (the checkbox follows, and the next chat message stays silent), another command switches it back on, and at the end a tooltip appears over a control. The folder side is a mock-up; the app window and the voice are real, and everything shown is made-up sample data.*
 
 This app was called **ai-voice-speaker** until version 0.3.0, and the old repository address redirects here. Nothing under the old name is read any more: if you set it up before the rename, follow [docs/MIGRATION.md](docs/MIGRATION.md) once.
 
