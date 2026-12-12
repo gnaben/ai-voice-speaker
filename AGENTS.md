@@ -20,6 +20,7 @@ Two machines are involved. They can be the same machine.
 | "Set this app up on my PC / Mac" | [README.md](README.md): Requirements, Setup, macOS |
 | "Make my agent speak through this" (the usual one) | [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md), then the message format below |
 | "Send a message from a script" | The message format below is all you need |
+| "My agent cannot reach my PC; use a shared folder / Google Drive" | [Shared folder](#shared-folder-when-you-cannot-reach-the-app-over-the-network) below |
 | "Change or fix the app" | [README.md](README.md): Files, Tests. Run `python -m unittest discover tests` before and after |
 
 ## Rules for agents
@@ -128,7 +129,68 @@ The bundled command [`client/speak.py`](client/speak.py) does the same thing and
 
 ### Other ways in
 
-The same JSON object can also be sent as a text frame over WebSocket (`ws://<host>:8765/`, same token; each frame is answered with `{"ok": true, "id": ...}` or `{"ok": false, "error": ...}`), or dropped as a file into the app's `queue` folder. HTTP is the simplest and is what agents should use. Details: [README.md](README.md#sending-text).
+The same JSON object can also be sent as a text frame over WebSocket (`ws://<host>:8765/`, same token; each frame is answered with `{"ok": true, "id": ...}` or `{"ok": false, "error": ...}`), or dropped as a file into the app's `queue` folder on the speaker machine. HTTP is the simplest and is what agents should use. Details: [README.md](README.md#sending-text).
+
+If you cannot reach the speaker machine over the network at all, use the shared folder described next.
+
+## Shared folder (when you cannot reach the app over the network)
+
+Use this only when HTTP is impossible, for example when your environment has no route to the speaker machine. You write each message as a JSON file into a folder that a sync service (Google Drive, Dropbox, OneDrive, ...) copies to the speaker machine, and the app picks it up from the local copy. Expect a delay: the sync time, plus up to the app's check interval (3 seconds by default).
+
+Setting it up:
+
+1. **Ask the person which folder to use**, and ask them to turn the route on: in the app window, **Shared folder** section, **Choose folder…**, then tick **Watch**. It is off by default. If you are working on the speaker machine itself and the person asked you to do it, you may instead set `shared_enabled` to `true` and `shared_dir` to the folder's local path in `settings.json`; the running app re-reads the file within a second. Do not choose or create a shared folder on your own.
+2. Find out how you can write to that folder from where you run: a path on your machine if the folder is synced or mounted there, or your Drive tool / the Drive API if you only have API access.
+3. Send one short test message and ask the person whether they heard it. You get no reply on this route.
+
+Writing a message:
+
+- **One message = one file.** Never append to a file that already exists, and never keep one shared "queue" file.
+- **File name**: `YYYYMMDD-HHMMSS-<first 8 characters of the id>.json` in UTC, for example `20260115-001000-3f2b8c1e.json`. The name must end in `.json`. The app ignores names ending in `.part` or `.tmp`, names starting with `.` or `~`, and subfolders.
+- **Write atomically when you can**: write to `<name>.json.part` and rename it to `<name>.json`. Through an API that uploads a whole file in one call, create the file directly under its final name.
+- **Content**: one JSON object, UTF-8, plain file (through the Drive API: media type `application/json`, not converted to a Google Doc).
+
+```json
+{"id": "3f2b8c1e-6d0a-4a57-9a52-0c1d2e3f4a5b", "text": "Deployment finished.", "category": "report", "ts": "2026-01-15T09:10:00+0900"}
+```
+
+| Field | Type | Required | Meaning | When omitted or invalid |
+|---|---|---|---|---|
+| `id` | string | recommended | Unique per message: 1 to 64 letters, digits, `.`, `_`, `-`. Generate a UUID. The app speaks each id once | The file name is used to tell messages apart |
+| `text` | string | yes | What to say, at most 2,000 characters | The file is rejected |
+| `category`, `model`, `voice`, `ts` | string | no | Same meaning as in the HTTP request above | Same as above. A value of the wrong type makes the app reject the file |
+
+Limits and behavior:
+
+- A file larger than 64 KB, or one that fails the checks in the table, is never spoken. The reason is in `logs/app.log` on the speaker machine.
+- A file older than 15 minutes (by its modification time) is never spoken. Do not backfill old messages.
+- To send the same sentence again, write a new file with a new `id`. A file with an id the app has already handled is skipped, even under another name.
+- Do not edit a file after writing it, and do not wait for it to disappear as a sign of success. The app leaves files alone when it reads them and deletes message files about an hour later (the person can switch that off). You may delete your own files once they are more than 15 minutes old.
+- Everything in **Rules for agents** still applies: every file is billed and played aloud, and the text goes to a third party. The folder has no token, so **anyone who can write to it can make the person's PC speak**. Do not share the folder further or widen its permissions.
+
+With a folder synced or mounted on your machine, the bundled command writes the file for you:
+
+```bash
+python3 speak.py --folder "/path/to/the/shared/folder" -c report "Deployment finished."
+```
+
+Python, standard library only:
+
+```python
+import json, os, time, uuid
+
+def speak_via_folder(folder, text, category="other"):
+    msg = {"id": str(uuid.uuid4()), "text": text, "category": category,
+           "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    name = time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" + msg["id"][:8] + ".json"
+    try:
+        with open(os.path.join(folder, name + ".part"), "w", encoding="utf-8") as f:
+            json.dump(msg, f, ensure_ascii=False)
+        os.replace(os.path.join(folder, name + ".part"), os.path.join(folder, name))
+        return True
+    except OSError:
+        return False   # never let speech break the real work
+```
 
 ## Instructions to give an agent
 

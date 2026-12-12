@@ -8,6 +8,8 @@ settings.json.tmp
 # Runtime data: received text, speech history, generated audio, logs
 history.json
 history.json.tmp
+shared_seen.json
+shared_seen.json.tmp
 queue/
 done/
 cache/

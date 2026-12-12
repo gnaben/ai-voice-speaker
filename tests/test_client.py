@@ -26,7 +26,7 @@ class SpeakClientTest(unittest.TestCase):
         self.addCleanup(self.ws.stop)
         self.assertTrue(self.ws.ready.wait(5))
         self.url = f"http://127.0.0.1:{self.ws.port}"
-        for var in ("YOMIAGE_TAGVOICE_URL", "YOMIAGE_TAGVOICE_TOKEN"):
+        for var in ("YOMIAGE_TAGVOICE_URL", "YOMIAGE_TAGVOICE_TOKEN", "YOMIAGE_TAGVOICE_FOLDER"):
             old = os.environ.pop(var, None)
             if old is not None:
                 self.addCleanup(os.environ.__setitem__, var, old)
@@ -97,6 +97,49 @@ class SpeakClientTest(unittest.TestCase):
         )
         self.assertEqual(code, 1)
         self.assertIn("could not reach", err)
+
+    def test_folder_mode_writes_one_json_file_that_the_app_picks_up(self):
+        import shared_folder as sf
+        folder = os.path.join(self.tmp.name, "drive")
+        os.makedirs(folder)
+        code, out, err = self.run_speak("--folder", folder, "-c", "report", "-m", "drama-3", "フォルダ", "経由")
+        self.assertEqual((code, err), (0, ""))
+        (name,) = os.listdir(folder)  # .part は残らない
+        self.assertEqual(out.strip(), "written " + name)
+        self.assertRegex(name, r"^\d{8}-\d{6}-[0-9a-f]{8}\.json$")
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            written = json.load(f)
+        self.assertEqual((written["text"], written["category"], written["model"]),
+                         ("フォルダ 経由", "report", "drama-3"))
+        self.assertTrue(name.endswith(written["id"][:8] + ".json"))
+        self.assertEqual(self.run_speak("--folder", folder, "二件目")[0], 0)
+        self.assertEqual(len(os.listdir(folder)), 2)  # 1発話 = 1ファイル
+        self.assertEqual(sf.SharedFolder(self.engine).scan(folder), 2)
+        self.assertEqual([q["source"] for q in self.queued()], ["shared", "shared"])
+
+    def test_folder_from_environment_or_config_and_url_option_wins(self):
+        folder = os.path.join(self.tmp.name, "drive")
+        os.makedirs(folder)
+        os.environ["YOMIAGE_TAGVOICE_FOLDER"] = folder
+        self.addCleanup(os.environ.pop, "YOMIAGE_TAGVOICE_FOLDER", None)
+        self.assertEqual(self.run_speak("環境変数のフォルダ")[0], 0)  # アドレスもトークンも要らない
+        self.assertEqual(len(os.listdir(folder)), 1)
+        del os.environ["YOMIAGE_TAGVOICE_FOLDER"]
+        speak.CONFIG_PATH = os.path.join(self.tmp.name, "config.json")
+        with open(speak.CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump({"folder": folder}, f)
+        self.assertEqual(self.run_speak("設定ファイルのフォルダ")[0], 0)
+        self.assertEqual(len(os.listdir(folder)), 2)
+        self.assertEqual(self.run_speak("--url", self.url, "--token", self.ws.token, "HTTP で")[0], 0)
+        self.assertEqual(len(os.listdir(folder)), 2)
+        self.assertEqual([q["source"] for q in self.queued()], ["http"])
+
+    def test_folder_that_cannot_be_written_fails_cleanly(self):
+        missing = os.path.join(self.tmp.name, "no-such-folder")
+        code, out, err = self.run_speak("--folder", missing, "a")
+        self.assertEqual(code, 1)
+        self.assertIn("could not write to the shared folder", err)
+        self.assertEqual(self.run_speak("-q", "--folder", missing, "a"), (0, "", ""))
 
     def test_quiet_never_fails_and_prints_nothing(self):
         for argv in (("-q", "a"), ("-q", "--url", "http://127.0.0.1:9", "--token", "t", "--timeout", "1", "a"),

@@ -7,7 +7,8 @@ This guide connects an AI agent to yomiage-tagvoice so that what the agent tells
 It is not tied to one product. It works the same way for Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Muse, and scripts you write yourself. All the agent needs is one of these:
 
 - the ability to run a shell command (then use the bundled `speak.py`), or
-- the ability to make an HTTP request (then POST the JSON directly; the format is in [AGENTS.md](../AGENTS.md#message-format-for-sending-directly)).
+- the ability to make an HTTP request (then POST the JSON directly; the format is in [AGENTS.md](../AGENTS.md#message-format-for-sending-directly)), or
+- when the agent's machine cannot reach the speaker machine over the network: the ability to write a file into a folder that is synced to the speaker machine, such as a Google Drive folder (see [Without a network route: a shared folder](#without-a-network-route-a-shared-folder)).
 
 There are two machines in this guide:
 
@@ -109,13 +110,26 @@ If your agent sends HTTP requests instead of running commands, replace the comma
 
 and tell it where to find the address and token (for example the environment variables `YOMIAGE_TAGVOICE_URL` and `YOMIAGE_TAGVOICE_TOKEN`).
 
+## Without a network route: a shared folder
+
+Use this instead of steps 1 and 2 when the agent's machine cannot connect to the speaker machine at all. Messages travel as files through a sync service, so they arrive a little later than over HTTP.
+
+1. **Pick a folder that is synced to the speaker machine.** For Google Drive: create a folder in Drive for this purpose only, and on the speaker machine install Drive for desktop so that the folder exists as a local folder. Any other sync service or a network share works the same way. Give write access to the agent's account and to nobody else: **anyone who can write to this folder can make the PC speak**.
+2. **Turn the route on in the app.** In the **Shared folder** section of the window, press **Choose folder…**, select the local copy of that folder, and tick **Watch**. **Check every** sets how often the app looks (default 3 seconds; 1 second gains almost nothing).
+3. **Let the agent write to the folder.**
+   - If the folder is also synced or mounted on the agent's machine, use `speak.py` with the folder instead of an address and token: put `{"folder": "/path/to/the/folder"}` in `~/.config/yomiage-tagvoice/config.json`, or set `YOMIAGE_TAGVOICE_FOLDER`, or pass `--folder`. The command in the block of step 3 stays exactly the same.
+   - If the agent can only reach the folder through an API or a connector (for example a Google Drive tool), tell it to create one JSON file per message there. The file name, the fields and the limits are in [AGENTS.md](../AGENTS.md#shared-folder-when-you-cannot-reach-the-app-over-the-network). In the block of step 3, replace the command with: "create a file named `YYYYMMDD-HHMMSS-<first 8 characters of the id>.json` in the shared folder, containing `{"id": "<a new UUID>", "text": "<what to say>", "category": "<tag>"}`. Do not wait for a result."
+4. **Test it.** Send one message and check the history in the app: the Route column shows **Shared folder**.
+
+The app speaks each file once, skips files older than 15 minutes, and deletes message files from the folder an hour after they were written (untick the checkbox in the app to keep them). Details: [README.md](../README.md#4-shared-folder-google-drive-and-the-like).
+
 ## 4. Options you may want
 
 - **A different model per message**: `-m <model>` (or the `model` field) overrides the model set in the app for that message only. A common arrangement is a cheaper model as the app's default and `drama-3` only for lines with emotion tags.
 - **A different voice per message**: `-v <reference_id>` (or the `voice` field).
 - **Your own tags**: add them in the app with **Edit tags…**, then list the keys in the pasted block. A key the app does not know is filed under `other`, so nothing is lost if the two lists drift apart.
 - **Several agents**: give each its own tag, and use the filter in the app to choose which ones you hear.
-- **Environment variables instead of the config file**: set `YOMIAGE_TAGVOICE_URL` and `YOMIAGE_TAGVOICE_TOKEN`. They take precedence over the file.
+- **Environment variables instead of the config file**: set `YOMIAGE_TAGVOICE_URL` and `YOMIAGE_TAGVOICE_TOKEN` (or `YOMIAGE_TAGVOICE_FOLDER` for the shared folder). They take precedence over the file.
 
 ## Troubleshooting
 
@@ -127,4 +141,6 @@ The labels below are the English ones; the app can also be shown in Japanese.
 | `unauthorized` | The token in `config.json` does not match the app's. Copy it again |
 | `queued ...` but no sound | Speech is off, the tag is unticked in the filter, or the volume is 0. The Status column of the history row shows why: "Filtered out", "Discarded (speech off)" or "Failed" |
 | The history shows "Failed" | Fish Audio rejected the request: bad API key, unknown model or voice ID, or no credit left. The reason is in `logs/app.log` |
+| `written ...` (shared folder) but nothing in the history | **Watch** is not ticked, the app watches a different folder, or the sync service has not delivered the file yet. Check that the file appears in the folder on the speaker machine. The words next to the checkbox in the Shared folder section show the state |
+| The file arrives but is not spoken, and the history has no row | The file was older than 15 minutes, larger than 64 KB, not valid JSON, or had an `id` that was already spoken. `logs/app.log` has a line starting with `shared:` that says which |
 | Nothing arrives and nothing is printed | The command was run with `-q`. Run it once without `-q` to see the error |

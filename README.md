@@ -16,18 +16,19 @@ This app was called **ai-voice-speaker** until version 0.3.0, and the old reposi
 
 ![The main window: status and switches at the top, the tag filter, voice settings, volume and buttons, and the history of spoken messages](docs/images/main-en.png)
 
-*The main window. Everything in the screenshots on this page is made-up sample data: the voice field is empty and the sender addresses are documentation examples (192.0.2.x).*
+*The main window. Everything in the screenshots on this page is made-up sample data: the voice field is empty and the sender addresses are documentation examples (192.0.2.x). The screenshots were taken before version 0.6.0 and do not show the Shared folder section, which sits between Voice and Volume.*
 
-- Receives text over HTTP, WebSocket, or a watched folder
+- Receives text over HTTP, WebSocket, a watched folder, or JSON files dropped into a shared, synced folder such as Google Drive
 - Tags on each message (report, chat, question, alert, ...) and a filter for which tags are spoken
 - Volume, stop, clear queue, history with replay
 - Voice and model can be changed in the window, in `settings.json`, or per message
 - Write any text in the app and have it spoken on the spot, with buttons that insert acting tags
 - Replay a past message with a different model, export it as MP3, copy its text
+- Hover over a control to see what it does
 
 The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`yomiage-tagvoice v0.5.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
+The version is shown in the window title (`yomiage-tagvoice v0.6.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
 
 ## Requirements
 
@@ -144,10 +145,11 @@ A message is a JSON object. Only `text` is required.
 | `model` | Model for this message only | The model set in the app |
 | `voice` | Voice `reference_id` for this message only | The voice set in the app |
 | `ts` | Sender's timestamp, any string | Time of receipt |
+| `id` | Unique id of the message. Used only by the [shared folder](#4-shared-folder-google-drive-and-the-like) route, to speak each file once | The file name |
 
 Bracket tags such as `[cheerfully]` and angle-bracket tags such as `<whisper>...</whisper>` are passed to Fish Audio untouched; whether they have an effect depends on the model. Before speaking, the app removes URLs, emoji and Markdown decoration (`*`, backticks, leading `#` and `>`). The history keeps the original text.
 
-There are three ways in. All of them end up in the same queue.
+There are four ways in. All of them end up in the same queue.
 
 ### 1. HTTP (simplest)
 
@@ -182,6 +184,32 @@ Any `.json` file that appears in `queue\` is read. Write to a name ending in `.p
 ```bash
 echo '{"text": "Hello", "category": "chat"}' | ssh windows-pc 'python C:\path\to\yomiage-tagvoice\recv_text.py'
 ```
+
+### 4. Shared folder (Google Drive and the like)
+
+For a sender that cannot reach this PC over the network at all. The sender writes each message as its own JSON file into a folder that a sync service copies to this PC (a Google Drive folder synced by Drive for desktop, Dropbox, OneDrive, Syncthing, a network share), and the app looks at the local copy of that folder every few seconds. The app never talks to the sync service itself. It only reads a folder on disk, so there is no API quota to think about.
+
+Turn it on in the **Shared folder** section of the window: press **Choose folder…**, tick **Watch**, and set **Check every** (1 to 60 seconds, default 3). All of these are saved in `settings.json` and take effect at once. It is off by default.
+
+The file holds the same JSON as the other routes, plus an `id`:
+
+```json
+{"id": "3f2b8c1e-6d0a-4a57-9a52-0c1d2e3f4a5b", "text": "Deployment finished.", "category": "report", "ts": "2026-01-15T09:10:00+0900"}
+```
+
+- **One message, one file.** Do not append messages to a single shared file: two writers, or a writer and the sync service, would overwrite each other.
+- **File name**: `YYYYMMDD-HHMMSS-<first 8 characters of the id>.json`, for example `20260115-091000-3f2b8c1e.json`. Only names ending in `.json` are read. Names ending in `.part` or `.tmp`, names starting with `.` or `~`, and subfolders are ignored, so write under a `.part` name and rename when you can.
+- **`id`**: a string unique to the message, 1 to 64 letters, digits, `.`, `_` or `-`. A UUID is a good choice. The app records every id it has handled in `shared_seen.json` in its own folder (kept for 7 days) and never speaks the same id twice, even after a restart, when the sync service delivers a file again, or when it creates a conflict copy under another name. A file without a usable `id` is told apart by its file name instead.
+- **Limits**: 64 KB per file and 2,000 characters of `text`. `text` must be a non-empty string; `category`, `model` and `voice`, when present, must be strings. A file that fails these checks is noted in `logs/app.log` and left alone.
+- **Half-synced files**: a file that cannot be read or is not valid JSON yet is tried again on each of the next checks, five times in all, and then given up with a line in the log. If the file changes later, it is tried again.
+- **Order**: by the file's modification time, then by file name.
+- **Expiry**: a file whose modification time is more than 15 minutes old is never spoken. Files that piled up while the app was closed do not all play when it starts.
+- **What the app does to the files**: nothing at the moment it reads them. It does not delete, move or rename a file to mark it as done; the record of what was spoken is `shared_seen.json` on this PC. One hour after a message file was written, the app deletes it from the folder so the folder does not grow for ever. It deletes only files that pass the checks above as messages and never touches anything else in the folder. Untick **Delete message files older than 1 hour from the folder** to keep them. Deleting only after the 15-minute limit has long passed means that when several PCs watch the same folder, none of them can take a message away from the others: each PC speaks each message once.
+- A message picked up from the folder then goes through the same queue as every other route, so the tag filter, the speech switch, the history (Route: **Shared folder**) and per-message `model` / `voice` all work the same way. The sender gets no reply; look at the history to see what happened.
+
+[`client/speak.py`](client/speak.py) can write these files: `python3 speak.py --folder /path/to/synced/folder -c report "Deployment finished."` (or set `YOMIAGE_TAGVOICE_FOLDER`, or `"folder"` in `config.json`). No address or token is needed in this mode.
+
+This is not the same thing as the `queue\` folder of route 3. `queue\` is the app's own working folder on the local disk: every route ends there, files in it are read immediately and moved to `done\`. The shared folder is a place other machines also see, so the app treats it as read-mostly and keeps its bookkeeping elsewhere. Point the shared folder setting at a synced folder, never at `queue\`.
 
 ### What happens to a message
 
@@ -245,6 +273,8 @@ In the Model column, "(requested)" marks a model the sender asked for in the mes
 
 ### All controls
 
+Rest the mouse on a control for about half a second and a short explanation appears: what the control does and what side effects it has. The explanations follow the language of the window. They are also on the column headings of the history, and in the tag editor and the writing window.
+
 | Control | What it does |
 |---|---|
 | Status, Queue | Idle / Generating / Playing, and how many messages are waiting |
@@ -254,13 +284,15 @@ In the Model column, "(requested)" marks a model the sender asked for in the mes
 | Tag filter | A preset drop-down and one checkbox per tag |
 | Edit tags… | Tag editor: Add, Rename, Delete, ↑ ↓ to reorder |
 | Voice: Model, Voice (reference_id), Apply, Reset to defaults | Model and voice used from the next message on |
+| Shared folder: Watch, Choose folder…, Check every N s | Read JSON files dropped into a synced folder; which folder; how often to look (1 to 60 seconds). The words after the second checkbox show the state: Off / Choose a folder / Cannot open the folder / Watching |
+| Delete message files older than 1 hour from the folder | Tidy the shared folder. Untick to leave every file in place |
 | Volume | Also applies to audio that is already playing |
 | Stop | Stop the message being generated or played |
 | Clear queue | Discard everything that is waiting |
 | Write and speak… | Open the window for writing text and speaking it on the spot |
 | Replay selected | Replay the selected history row (double-click does the same) |
 | Replay selected with another model | Reuses cached audio for the same text, voice and model; otherwise generates it and adds a row marked "(regenerated)" |
-| History columns | Time, Tag, Route (WebSocket / HTTP / Folder (SSH) / In app), Sender IP, Model actually used, Status, Text (the original text) |
+| History columns | Time, Tag, Route (WebSocket / HTTP / Folder (SSH) / Shared folder / In app), Sender IP, Model actually used, Status, Text (the original text) |
 | Box under the history | Full original text of the selected row |
 | Right-click menu | Replay, Replay with another model, Copy text, Export as MP3… |
 | Server: listening on :8765, connections N | The server is listening on that port, with N WebSocket connections |
@@ -294,8 +326,11 @@ Press **Write and speak…** to open a small window where you can type any text 
 | `export_dir` | Folder last used for MP3 export |
 | `ws_enabled`, `ws_host`, `ws_port` | Whether to run the HTTP/WebSocket server, and where it listens |
 | `ws_token` | Shared token. Generated on first start. Set it to `""` and restart to get a new one |
+| `shared_enabled`, `shared_dir` | Whether to watch a shared folder, and which folder (off and empty by default) |
+| `shared_interval` | Seconds between looks at the shared folder, 1 to 60 (default 3) |
+| `shared_cleanup` | Delete message files from the shared folder one hour after they were written (default `true`) |
 
-The last 200 history entries are kept in `history.json`; audio for the most recent 50 is kept in `cache\`.
+The last 200 history entries are kept in `history.json`; audio for the most recent 50 is kept in `cache\`. The ids of messages taken from the shared folder are kept in `shared_seen.json` for 7 days.
 
 ## Start at logon
 
@@ -325,7 +360,8 @@ Read this before you let another machine send to the app.
 - **Traffic is not encrypted** (`http://` and `ws://`). The token and every message travel in clear text. Use it on the same machine, or inside an encrypted tunnel such as WireGuard, Tailscale or SSH port forwarding.
 - **The token is the only protection.** Anyone who has it can make your PC speak arbitrary text and spend your Fish Audio credits. Keep it out of chat logs, screenshots and repositories. If it leaks, set `ws_token` to `""` and restart to generate a new one.
 - **Send the token in the `Authorization` header.** `?token=` in the address also works, but addresses tend to end up in shell history and proxy logs.
-- **`settings.json` and `fish.env` hold secrets** and `history.json`, `queue\`, `done\`, `cache\` and `logs\` hold everything that was said. They are in `.gitignore`; keep it that way.
+- **Anyone who can write to the shared folder can make this PC speak**, and spend your Fish Audio credits, if you turn on the [shared folder](#4-shared-folder-google-drive-and-the-like) route. There is no token on that route: access to the folder is the only protection. Share the folder with as few accounts as possible, give write access only to the sender, and switch **Watch** off when you do not use it. Messages also sit in the sync service's cloud until they are deleted.
+- **`settings.json` and `fish.env` hold secrets** and `history.json`, `shared_seen.json`, `queue\`, `done\`, `cache\` and `logs\` hold everything that was said. They are in `.gitignore`; keep it that way.
 - **Message text is sent to Fish Audio**, a third party. Do not send anything you would not send to them.
 - Windows may ask whether to allow Python through the firewall the first time the app listens on a non-local address. Allow it only on private networks.
 
@@ -335,8 +371,10 @@ Read this before you let another machine send to the app.
 |---|---|
 | `app.py` | Window, tag editor, writing window, single-instance check |
 | `i18n.py` | Every string shown in the window, in English and Japanese |
+| `tooltip.py` | The explanations shown when the mouse rests on a control |
 | `engine.py` | Queue, Fish Audio request, playback, settings, history |
 | `ws_server.py` | HTTP and WebSocket server (aiohttp) |
+| `shared_folder.py` | Watches the shared folder and passes new message files to the queue |
 | `recv_text.py` | Puts JSON from standard input into `queue\` |
 | `client/speak.py` | Sender command, standard library only |
 | `install_task.ps1` | Windows: registers the logon task |

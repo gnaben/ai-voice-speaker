@@ -23,5 +23,9 @@
  "ws_enabled": true,
  "ws_host": "127.0.0.1",
  "ws_port": 8765,
- "ws_token": ""
+ "ws_token": "",
+ "shared_enabled": false,
+ "shared_dir": "",
+ "shared_interval": 3,
+ "shared_cleanup": true
 }

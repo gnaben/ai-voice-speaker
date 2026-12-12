@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 import engine as eng
 import i18n
 from i18n import t
+from tooltip import Tooltip
 
 # タグが揃っているときだけ出す、組み合わせのプリセット
 PRESET_COMBOS = [["report", "question"], ["question", "alert"], ["report", "question", "alert"]]
@@ -58,6 +59,15 @@ def build_presets(labels):
     return presets
 
 
+def tip(owner, widget, name, /, **kw):
+    """部品に、マウスを載せたときの説明（i18n の tip.…）を付ける。部品をそのまま返す。
+
+    文言は出すときに引くので、言語を切り替えても合う。付けたものは owner.tips に入る。
+    """
+    owner.tips.append(Tooltip(widget, lambda: t(name, **kw)))
+    return widget
+
+
 def already_running():
     """二重起動を見つける。つかんだもの（ハンドルやファイル）は終了まで持ち続ける。
 
@@ -77,10 +87,11 @@ def already_running():
 
 
 class App:
-    def __init__(self, root, engine, ws=None):
+    def __init__(self, root, engine, ws=None, shared=None):
         self.root = root
         self.engine = engine
         self.ws = ws
+        self.shared = shared  # 共有フォルダの見張り（無ければ、その欄は設定だけできる）
         self.ws_info = None  # 最後に届いたサーバーの状態 (port, clients, error)
         self.state_info = ("idle", 0)
         self.note = ("", {})  # 履歴の上に出す一言（i18n のキーと穴埋め）
@@ -88,38 +99,41 @@ class App:
         self.composer = None
         self._vol_job = None
         root.title(eng.APP_TITLE)
-        root.geometry("1040x690")
+        root.geometry("1040x780")
         root.minsize(520, 400)
         self.build()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
-        root.after(200, self.poll)
+        self._poll_job = root.after(200, self.poll)
 
     # ---- 画面を作る（言語を切り替えたときは、全部壊して作り直す） ----
     def build(self):
         root, engine, s = self.root, self.engine, self.engine.settings
         self.language = s["language"]
+        self.tips = []  # この画面に付けた説明（ツールチップ）
 
         top = ttk.Frame(root, padding=8)
         top.pack(fill="x")
         self.status = tk.StringVar()
-        ttk.Label(top, textvariable=self.status, font=(FONT, 12, "bold")).pack(side="left")
+        tip(self, ttk.Label(top, textvariable=self.status, font=(FONT, 12, "bold")),
+            "tip.status").pack(side="left")
         self.lang_combo = ttk.Combobox(
             top, state="readonly", width=9, values=list(i18n.LANGUAGES.values())
         )
         self.lang_combo.set(i18n.LANGUAGES[self.language])
         self.lang_combo.pack(side="right")
         self.lang_combo.bind("<<ComboboxSelected>>", self.on_language)
+        tip(self, self.lang_combo, "tip.language")
         ttk.Label(top, text=t("language")).pack(side="right", padx=(12, 4))
         self.enabled = tk.BooleanVar(value=s["enabled"])
-        ttk.Checkbutton(
+        tip(self, ttk.Checkbutton(
             top, text=t("speech_on"), variable=self.enabled,
             command=lambda: engine.update_settings(enabled=self.enabled.get()),
-        ).pack(side="right")
+        ), "tip.speech_on").pack(side="right")
         self.keep = tk.BooleanVar(value=s["keep_when_off"])
-        ttk.Checkbutton(
+        tip(self, ttk.Checkbutton(
             top, text=t("keep_when_off"), variable=self.keep,
             command=lambda: engine.update_settings(keep_when_off=self.keep.get()),
-        ).pack(side="right", padx=8)
+        ), "tip.keep_when_off").pack(side="right", padx=8)
 
         filt = ttk.LabelFrame(root, text=t("filter.title"), padding=8)
         filt.pack(fill="x", padx=8)
@@ -127,9 +141,11 @@ class App:
         self.preset_combo = ttk.Combobox(filt, textvariable=self.preset, state="readonly", width=24)
         self.preset_combo.pack(side="left", anchor="n")
         self.preset_combo.bind("<<ComboboxSelected>>", self.on_preset)
+        tip(self, self.preset_combo, "tip.preset")
         self.boxes = ttk.Frame(filt)  # タグが多いときは、5つずつ折り返して並べる
         self.boxes.pack(side="left", padx=(10, 0))
-        ttk.Button(filt, text=t("edit_tags"), command=self.open_tag_editor).pack(side="right", anchor="n")
+        tip(self, ttk.Button(filt, text=t("edit_tags"), command=self.open_tag_editor),
+            "tip.edit_tags").pack(side="right", anchor="n")
         self.build_filter()
 
         voice = ttk.LabelFrame(root, text=t("voice.title"), padding=8)
@@ -139,12 +155,16 @@ class App:
         self.model_combo = ttk.Combobox(voice, textvariable=self.model, width=16, values=model_labels())
         self.model_combo.pack(side="left", padx=(4, 10))
         self.model_combo.bind("<<ComboboxSelected>>", self.on_model_selected)
+        tip(self, self.model_combo, "tip.model")
         ttk.Label(voice, text=t("voice_id")).pack(side="left")
         self.voice = tk.StringVar(value=s["tts_reference_id"])
         voice_entry = ttk.Entry(voice, textvariable=self.voice, width=36)
         voice_entry.pack(side="left", padx=4)
-        ttk.Button(voice, text=t("apply"), command=self.on_voice_apply).pack(side="left", padx=4)
-        ttk.Button(voice, text=t("reset_default"), command=self.on_voice_default).pack(side="left")
+        tip(self, voice_entry, "tip.voice_id")
+        tip(self, ttk.Button(voice, text=t("apply"), command=self.on_voice_apply),
+            "tip.apply").pack(side="left", padx=4)
+        tip(self, ttk.Button(voice, text=t("reset_default"), command=self.on_voice_default),
+            "tip.reset_default").pack(side="left")
         self.voice_note = ttk.Label(voice, text="")
         self.voice_note.pack(side="left", padx=8)
         for e in (self.model_combo, voice_entry):
@@ -152,19 +172,62 @@ class App:
         for var in (self.model, self.voice):
             var.trace_add("write", lambda *_: self.sync_voice_note())
 
+        shared = ttk.LabelFrame(root, text=t("shared.title"), padding=8)
+        shared.pack(fill="x", padx=8, pady=(8, 0))
+        row = ttk.Frame(shared)
+        row.pack(fill="x")
+        self.shared_on = tk.BooleanVar(value=s["shared_enabled"])
+        tip(self, ttk.Checkbutton(
+            row, text=t("shared.enable"), variable=self.shared_on, command=self.on_shared_toggle
+        ), "tip.shared.enable").pack(side="left")
+        tip(self, ttk.Button(row, text=t("shared.choose"), command=self.on_shared_choose),
+            "tip.shared.choose").pack(side="left", padx=(10, 4))
+        # 右側から先に置く（窓を縮めても、間隔の欄が隠れないように）
+        ttk.Label(row, text=t("shared.seconds")).pack(side="right")
+        self.shared_interval = tk.StringVar(value=str(s["shared_interval"]))
+        spin = ttk.Spinbox(
+            row, from_=eng.SHARED_INTERVAL_MIN, to=eng.SHARED_INTERVAL_MAX, width=4,
+            textvariable=self.shared_interval, command=self.on_shared_interval,
+        )
+        spin.pack(side="right", padx=4)
+        tip(self, spin, "tip.shared.interval")
+        for sequence in ("<Return>", "<FocusOut>"):  # 手で打った数字は、Enter か欄を出たときに効く
+            spin.bind(sequence, lambda _e: self.on_shared_interval())
+        tip(self, ttk.Label(row, text=t("shared.interval")),
+            "tip.shared.interval").pack(side="right", padx=(10, 0))
+        self.shared_dir = tk.StringVar()
+        tip(self, ttk.Entry(row, textvariable=self.shared_dir, state="readonly"),
+            "tip.shared.dir").pack(side="left", fill="x", expand=True)
+        row = ttk.Frame(shared)
+        row.pack(fill="x", pady=(6, 0))
+        self.shared_cleanup = tk.BooleanVar(value=s["shared_cleanup"])
+        tip(self, ttk.Checkbutton(
+            row, text=t("shared.cleanup"), variable=self.shared_cleanup,
+            command=lambda: engine.update_settings(shared_cleanup=self.shared_cleanup.get()),
+        ), "tip.shared.cleanup").pack(side="left")
+        self.shared_status = tk.StringVar()
+        tip(self, ttk.Label(row, textvariable=self.shared_status, font=(FONT, 9, "bold")),
+            "tip.shared.status").pack(side="left", padx=(16, 0))
+        tip(self, ttk.Label(row, text=t("shared.warning"), foreground="#b00020"),
+            "tip.shared.warning").pack(side="right")
+
         ctl = ttk.Frame(root, padding=8)
         ctl.pack(fill="x")
         ttk.Label(ctl, text=t("volume")).pack(side="left")
         self.volume = tk.IntVar(value=s["volume"])
         self.vol_label = ttk.Label(ctl, text=str(s["volume"]), width=4)
-        ttk.Scale(
+        tip(self, ttk.Scale(
             ctl, from_=0, to=100, variable=self.volume, command=self.on_volume, length=180
-        ).pack(side="left", padx=4)
+        ), "tip.volume").pack(side="left", padx=4)
         self.vol_label.pack(side="left")
-        ttk.Button(ctl, text=t("clear_queue"), command=engine.clear_queue).pack(side="right")
-        ttk.Button(ctl, text=t("stop"), command=engine.stop_playback).pack(side="right", padx=4)
-        ttk.Button(ctl, text=t("replay_selected"), command=self.on_replay).pack(side="right")
-        ttk.Button(ctl, text=t("compose_open"), command=self.open_composer).pack(side="right", padx=4)
+        tip(self, ttk.Button(ctl, text=t("clear_queue"), command=engine.clear_queue),
+            "tip.clear_queue").pack(side="right")
+        tip(self, ttk.Button(ctl, text=t("stop"), command=engine.stop_playback),
+            "tip.stop").pack(side="right", padx=4)
+        tip(self, ttk.Button(ctl, text=t("replay_selected"), command=self.on_replay),
+            "tip.replay_selected").pack(side="right")
+        tip(self, ttk.Button(ctl, text=t("compose_open"), command=self.open_composer),
+            "tip.compose_open").pack(side="right", padx=4)
 
         regen = ttk.Frame(root, padding=(8, 0, 8, 8))
         regen.pack(fill="x")
@@ -176,7 +239,9 @@ class App:
         self.regen_combo.pack(side="left", padx=6)
         self.regen_combo.bind("<<ComboboxSelected>>", self.on_regen_model_selected)
         self.regen_combo.bind("<Return>", lambda _e: self.on_regen())
-        ttk.Button(regen, text=t("regen.button"), command=self.on_regen).pack(side="left")
+        tip(self, self.regen_combo, "tip.regen_model")
+        tip(self, ttk.Button(regen, text=t("regen.button"), command=self.on_regen),
+            "tip.regen_button").pack(side="left")
         self.regen_note = ttk.Label(regen, text="")
         self.regen_note.pack(side="left", padx=8)
 
@@ -198,6 +263,8 @@ class App:
         sb.pack(side="right", fill="y")
         self.tree.pack(fill="both", expand=True)
         self.tree.bind("<Double-1>", lambda e: self.on_replay())
+        self.tips.append(Tooltip(self.tree, self.tree_tip))
+        tip(self, self.detail, "tip.detail")
         self.menu = tk.Menu(root, tearoff=False)
         self.menu.add_command(label=t("menu.replay"), command=self.on_replay)
         self.menu.add_command(label=t("menu.regen"), command=self.on_regen)
@@ -211,12 +278,14 @@ class App:
         bottom = ttk.Frame(root, padding=(8, 0, 8, 8))
         bottom.pack(fill="x", side="bottom", before=hist)
         self.ws_status = tk.StringVar()
-        ttk.Label(bottom, textvariable=self.ws_status).pack(side="left")
+        tip(self, ttk.Label(bottom, textvariable=self.ws_status), "tip.ws_status").pack(side="left")
         if self.ws is not None:
-            ttk.Button(bottom, text=t("copy_token"), command=self.copy_token).pack(side="right")
+            tip(self, ttk.Button(bottom, text=t("copy_token"), command=self.copy_token),
+                "tip.copy_token").pack(side="right")
 
         self.show_state()
         self.show_ws()
+        self.show_shared()
         self.show_note()
         self.refresh_history()
 
@@ -240,6 +309,20 @@ class App:
             self.composer.restore(draft)
         if editing_tags:
             self.open_tag_editor()
+
+    def tree_tip(self):
+        """履歴の、マウスの下にある場所の説明。見出しなら列の意味、行なら使える操作。"""
+        x = self.tree.winfo_pointerx() - self.tree.winfo_rootx()
+        y = self.tree.winfo_pointery() - self.tree.winfo_rooty()
+        return self.tree_tip_at(x, y)
+
+    def tree_tip_at(self, x, y):
+        region = self.tree.identify_region(x, y)
+        if region == "heading":
+            return t("tip.col." + self.tree.column(self.tree.identify_column(x), "id"))
+        if region == "cell" and self.tree.identify_row(y):
+            return t("tip.row")
+        return ""
 
     @staticmethod
     def window_open(sub):
@@ -266,6 +349,16 @@ class App:
         else:
             self.ws_status.set(t("ws.listening", port=self.ws_info[0], n=self.ws_info[1]))
 
+    def show_shared(self):
+        """共有フォルダの欄の、フォルダの場所と状態。"""
+        s = self.engine.settings
+        self.shared_dir.set(s["shared_dir"] or t("shared.no_folder"))
+        if self.shared is not None and self.shared.status:
+            status = self.shared.status
+        else:  # 見張りがまだ1回も動いていないとき
+            status = "off" if not s["shared_enabled"] else "unset" if not s["shared_dir"] else "watching"
+        self.shared_status.set(t("shared.status." + status))
+
     def set_note(self, key="", **kw):
         self.note = (key, kw)
         self.show_note()
@@ -287,9 +380,9 @@ class App:
         for i, (c, label) in enumerate(labels.items()):
             v = tk.BooleanVar(value=s["categories"][c])
             self.cats[c] = v
-            ttk.Checkbutton(
+            tip(self, ttk.Checkbutton(
                 self.boxes, text=label, variable=v, command=self.on_cat
-            ).grid(row=i // 5, column=i % 5, sticky="w", padx=(0, 12))
+            ), "tip.cat", key=c).grid(row=i // 5, column=i % 5, sticky="w", padx=(0, 12))
         self.sync_preset()
 
     def open_composer(self):
@@ -323,6 +416,37 @@ class App:
 
     def save_cats(self):
         self.engine.update_settings(categories={c: v.get() for c, v in self.cats.items()})
+
+    # ---- 共有フォルダ ----
+    def on_shared_toggle(self):
+        if self.shared_on.get() and not self.engine.settings["shared_dir"]:
+            self.on_shared_choose()  # フォルダが決まっていなければ、先に選んでもらう
+            if not self.engine.settings["shared_dir"]:
+                self.shared_on.set(False)
+                return
+        self.engine.update_settings(shared_enabled=self.shared_on.get())
+        self.show_shared()
+
+    def on_shared_choose(self):
+        current = self.engine.settings["shared_dir"]
+        folder = filedialog.askdirectory(
+            parent=self.root, title=t("shared.choose_title"), mustexist=True,
+            initialdir=current if os.path.isdir(current) else None,
+        )
+        if folder:
+            self.engine.update_settings(shared_dir=os.path.normpath(folder))
+            self.show_shared()
+
+    def on_shared_interval(self):
+        """間隔（秒）。範囲の外や数字でないものは、範囲に収めるか今の値に戻す。保存してすぐ効く。"""
+        try:
+            value = int(float(self.shared_interval.get()))
+        except ValueError:
+            value = self.engine.settings["shared_interval"]
+        value = max(eng.SHARED_INTERVAL_MIN, min(eng.SHARED_INTERVAL_MAX, value))
+        self.shared_interval.set(str(value))
+        if value != self.engine.settings["shared_interval"]:
+            self.engine.update_settings(shared_interval=value)
 
     # ---- 音声（モデルと声） ----
     def on_voice_apply(self):
@@ -374,6 +498,10 @@ class App:
         self.model.set(s["tts_model"])
         self.voice.set(s["tts_reference_id"])
         self.voice_note.config(text="")
+        self.shared_on.set(s["shared_enabled"])
+        self.shared_interval.set(str(s["shared_interval"]))
+        self.shared_cleanup.set(s["shared_cleanup"])
+        self.show_shared()
 
     # ---- 音量 ----
     def on_volume(self, _value):
@@ -500,8 +628,8 @@ class App:
                     h["time"],
                     self.engine.category_label(h["category"]),
                     self.source_label(h),
-                    # アプリの画面で書いた文章には送信元が無い
-                    h.get("ip") or t("dash" if h.get("source") == "app" else "unknown_ip"),
+                    # アプリの画面で書いた文章と、共有フォルダのファイルには送信元が無い
+                    h.get("ip") or t("dash" if h.get("source") in ("app", "shared") else "unknown_ip"),
                     self.model_label(h),
                     self.status_label(h),
                     # 原文をそのまま全文（<whisper> などのタグも）。1行の欄なので改行だけ空白にする
@@ -534,11 +662,13 @@ class App:
                 elif ev[0] == "ws":
                     self.ws_info = ev[1:]
                     self.show_ws()
+                elif ev[0] == "shared":
+                    self.show_shared()
         except queue.Empty:
             pass
         if history_changed:
             self.refresh_history()
-        self.root.after(200, self.poll)
+        self._poll_job = self.root.after(200, self.poll)
 
     def copy_token(self):
         self.root.clipboard_clear()
@@ -548,6 +678,8 @@ class App:
         self.engine.update_settings(volume=int(float(self.volume.get())))
         if self.ws is not None:
             self.ws.stop()
+        if self.shared is not None:
+            self.shared.stop()
         self.engine.shutdown()
         self.root.destroy()
 
@@ -557,6 +689,7 @@ class Composer:
 
     def __init__(self, parent, engine):
         self.engine = engine
+        self.tips = []
         self.win = tk.Toplevel(parent)
         self.win.title(t("composer.title"))
         self.win.geometry("700x420")
@@ -571,14 +704,19 @@ class Composer:
         self.category = tk.StringVar()
         self.category_combo = ttk.Combobox(row, textvariable=self.category, state="readonly", width=14)
         self.category_combo.pack(side="left", padx=(4, 10))
+        tip(self, self.category_combo, "tip.composer.category")
         ttk.Label(row, text=t("model")).pack(side="left")
         self.model = tk.StringVar(value=engine.settings["tts_model"])
         self.model_combo = ttk.Combobox(row, textvariable=self.model, width=16, values=model_labels())
         self.model_combo.pack(side="left", padx=(4, 10))
         self.model_combo.bind("<<ComboboxSelected>>", self.on_model_selected)
-        ttk.Button(row, text=t("composer.speak"), command=self.speak).pack(side="left")
-        ttk.Button(row, text=t("stop"), command=engine.stop_playback).pack(side="left", padx=4)
-        ttk.Button(row, text=t("clear"), command=self.clear).pack(side="left")
+        tip(self, self.model_combo, "tip.composer.model")
+        tip(self, ttk.Button(row, text=t("composer.speak"), command=self.speak),
+            "tip.composer.speak").pack(side="left")
+        tip(self, ttk.Button(row, text=t("stop"), command=engine.stop_playback),
+            "tip.stop").pack(side="left", padx=4)
+        tip(self, ttk.Button(row, text=t("clear"), command=self.clear),
+            "tip.composer.clear").pack(side="left")
         self.note = ttk.Label(frame, text=t("composer.hint"), foreground="#555555")
         self.note.pack(side="bottom", fill="x", pady=(6, 0))
 
@@ -586,14 +724,15 @@ class Composer:
         wraps.pack(side="bottom", fill="x", pady=(4, 0))
         ttk.Label(wraps, text=t("composer.wrap")).pack(side="left")
         for opening, closing in WRAP_TAGS:
-            ttk.Button(
+            tip(self, ttk.Button(
                 wraps, text=f"{opening}…{closing}", command=lambda o=opening, c=closing: self.wrap(o, c)
-            ).pack(side="left", padx=(4, 0))
+            ), "tip.composer.wrap").pack(side="left", padx=(4, 0))
         tags = ttk.Frame(frame)
         tags.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Label(tags, text=t("composer.acting")).grid(row=0, column=0, sticky="w")
         for i, tag in enumerate(i18n.acting_tags()):
-            ttk.Button(tags, text=tag, command=lambda x=tag: self.insert(x)).grid(
+            tip(self, ttk.Button(tags, text=tag, command=lambda x=tag: self.insert(x)),
+                "tip.composer.acting").grid(
                 row=i // 5, column=1 + i % 5, sticky="w", padx=(4, 0), pady=1
             )
 
@@ -686,6 +825,7 @@ class TagEditor:
 
     def __init__(self, parent, engine):
         self.engine = engine
+        self.tips = []
         self.win = tk.Toplevel(parent)
         self.win.title(t("tags.title"))
         self.win.geometry("480x410")
@@ -705,21 +845,23 @@ class TagEditor:
         form.pack(fill="x", pady=(8, 0))
         ttk.Label(form, text=t("tags.key")).grid(row=0, column=0, sticky="w")
         self.key = tk.StringVar()
-        ttk.Entry(form, textvariable=self.key, width=18).grid(row=0, column=1, padx=4)
+        tip(self, ttk.Entry(form, textvariable=self.key, width=18),
+            "tip.tags.key").grid(row=0, column=1, padx=4)
         ttk.Label(form, text=t("tags.label")).grid(row=0, column=2, sticky="w")
         self.label = tk.StringVar()
-        ttk.Entry(form, textvariable=self.label, width=22).grid(row=0, column=3, padx=4)
+        tip(self, ttk.Entry(form, textvariable=self.label, width=22),
+            "tip.tags.label").grid(row=0, column=3, padx=4)
 
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x", pady=(8, 0))
-        for text, cmd in (
-            (t("tags.add"), lambda: self.add(self.key.get(), self.label.get())),
-            (t("tags.rename"), lambda: self.rename(self.selected(), self.label.get())),
-            (t("tags.delete"), lambda: self.delete(self.selected())),
-            ("↑", lambda: self.move(self.selected(), -1)),
-            ("↓", lambda: self.move(self.selected(), 1)),
+        for text, cmd, hint in (
+            (t("tags.add"), lambda: self.add(self.key.get(), self.label.get()), "tip.tags.add"),
+            (t("tags.rename"), lambda: self.rename(self.selected(), self.label.get()), "tip.tags.rename"),
+            (t("tags.delete"), lambda: self.delete(self.selected()), "tip.tags.delete"),
+            ("↑", lambda: self.move(self.selected(), -1), "tip.tags.move"),
+            ("↓", lambda: self.move(self.selected(), 1), "tip.tags.move"),
         ):
-            ttk.Button(buttons, text=text, command=cmd).pack(side="left", padx=(0, 4))
+            tip(self, ttk.Button(buttons, text=text, command=cmd), hint).pack(side="left", padx=(0, 4))
         ttk.Button(buttons, text=t("close"), command=self.win.destroy).pack(side="right")
         self.note = ttk.Label(frame, text="", foreground="#b00020", wraplength=450)
         self.note.pack(fill="x", pady=(6, 0))
@@ -815,11 +957,14 @@ def main():
     if engine.settings["ws_enabled"]:
         from ws_server import WsServer
         ws = WsServer(engine)
+    from shared_folder import SharedFolder
+    shared = SharedFolder(engine)
     root = tk.Tk()
-    App(root, engine, ws)
+    App(root, engine, ws, shared)
     if "--minimized" in sys.argv:
         root.iconify()
     engine.start()
+    shared.start()
     if ws is not None:
         ws.start()
     eng.log(eng.BASE, f"app started ({eng.APP_TITLE})")

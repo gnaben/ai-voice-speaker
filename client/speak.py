@@ -14,6 +14,12 @@ Where to send and the shared token come from, in this order:
     2. environment variables YOMIAGE_TAGVOICE_URL / YOMIAGE_TAGVOICE_TOKEN
     3. ~/.config/yomiage-tagvoice/config.json   {"url": "http://host:8765", "token": "..."}
 
+Shared folder: when this machine cannot reach the app over the network, the text can be
+written as a JSON file into a folder that a sync service (Google Drive and the like) copies
+to the PC, where the app watches it. Give the folder with --folder, the environment variable
+YOMIAGE_TAGVOICE_FOLDER, or "folder" in config.json. A folder, when set, is used instead of
+HTTP (unless --url is given on the command line), and no address or token is needed.
+
 Exit status: 0 when the app accepted the text, 1 otherwise. With --quiet nothing is
 printed and the exit status is always 0, so a failed send never disturbs the caller.
 """
@@ -24,6 +30,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "yomiage-tagvoice", "config.json")
 
@@ -55,6 +62,21 @@ def send(url, token, message, timeout=5.0):
             return {"ok": False, "error": "HTTP %d" % e.code}
 
 
+def drop(folder, message):
+    """Write one message as its own JSON file in the shared folder. Returns the file name.
+
+    The file gets a unique "id" (the app uses it to speak each message only once) and is
+    written under a .part name first, so the app never reads a half-written file.
+    """
+    message = dict(message, id=str(uuid.uuid4()))
+    name = "%s-%s.json" % (time.strftime("%Y%m%d-%H%M%S", time.gmtime()), message["id"][:8])
+    part = os.path.join(folder, name + ".part")
+    with open(part, "w", encoding="utf-8") as f:
+        json.dump(message, f, ensure_ascii=False)
+    os.replace(part, os.path.join(folder, name))
+    return name
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Send text to yomiage-tagvoice.")
     p.add_argument("text", nargs="*", help="text to speak (read from stdin when omitted)")
@@ -63,6 +85,7 @@ def main(argv=None):
     p.add_argument("-v", "--voice", help="voice reference_id for this message only")
     p.add_argument("--url", help="app address, e.g. http://192.0.2.10:8765")
     p.add_argument("--token", help="shared token (prefer the environment variable or the config file)")
+    p.add_argument("--folder", help="shared folder watched by the app; write a JSON file there instead of using HTTP")
     p.add_argument("--timeout", type=float, default=5.0)
     p.add_argument("-q", "--quiet", action="store_true", help="print nothing and always exit 0")
     a = p.parse_args(argv)
@@ -76,7 +99,10 @@ def main(argv=None):
     cfg = load_config()
     url = a.url or os.environ.get("YOMIAGE_TAGVOICE_URL") or cfg.get("url")
     token = a.token or os.environ.get("YOMIAGE_TAGVOICE_TOKEN") or cfg.get("token")
-    if not url or not token:
+    folder = a.folder or os.environ.get("YOMIAGE_TAGVOICE_FOLDER") or cfg.get("folder")
+    if a.url and not a.folder:
+        folder = None  # an address given on the command line wins over a configured folder
+    if not folder and (not url or not token):
         return fail("set YOMIAGE_TAGVOICE_URL and YOMIAGE_TAGVOICE_TOKEN, or create " + CONFIG_PATH)
     if a.text:
         text = " ".join(a.text)
@@ -89,6 +115,14 @@ def main(argv=None):
         message["model"] = a.model
     if a.voice:
         message["voice"] = a.voice
+    if folder:
+        try:
+            name = drop(folder, message)
+        except OSError as e:
+            return fail("could not write to the shared folder: %s" % e)
+        if not a.quiet:
+            print("written", name)
+        return 0
     try:
         reply = send(url, token, message, a.timeout)
     except (OSError, ValueError) as e:  # connection refused, timeout, bad reply

@@ -27,7 +27,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 # ==== ここから: この置き場所ごとに変えてよい値 ====
 # アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
 APP_NAME = "yomiage-tagvoice"
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 # 二重起動を見つけるための名前（Windows）、MP3 の既定ファイル名の頭、再生に使う内部の名前（Windows）
 MUTEX_NAME = "Local\\YomiageTagvoice"
 EXPORT_PREFIX = "voice"
@@ -71,14 +71,18 @@ def default_category_labels(lang=None):
 DEFAULT_CATEGORY_LABELS = default_category_labels()
 # どの入り口から来たか。キューに置く時点で JSON の "source" に書く。
 # 無い・知らない値はフォルダに直接置かれたものとして "folder" 扱い。
+# "shared" は共有フォルダ（Google Drive などの同期フォルダ）から拾ったもの（shared_folder.py）。
 # このほかに "app"（アプリの画面で書いた文章）があるが、外から送られてくるメッセージでは名乗れない。
-SOURCES = ["ws", "http", "folder"]
+SOURCES = ["ws", "http", "folder", "shared"]
 # 履歴の「状態」。history.json にはこの英字のまま入り、画面では i18n の status.<値> で表示する。
 STATUSES = ["waiting", "generating", "playing", "played", "stopped", "failed",
             "filtered", "discarded_off", "no_text"]
 # 言語切替の前の history.json には、日本語の文字列がそのまま入っている。読み込むときに直す。
 LEGACY_STATUSES = {i18n.STRINGS["status." + code]["ja"]: code for code in STATUSES}
 EXPIRE_SEC = 15 * 60
+# 共有フォルダを確かめる間隔（秒）の既定と範囲
+SHARED_INTERVAL_DEFAULT = 3
+SHARED_INTERVAL_MIN, SHARED_INTERVAL_MAX = 1, 60
 
 
 def clean_ip(value):
@@ -105,6 +109,11 @@ DEFAULT_SETTINGS = {
     "ws_host": DEFAULT_WS_HOST,
     "ws_port": 8765,
     "ws_token": "",  # 空なら初回起動時に生成して保存する
+    # 共有フォルダ（Google Drive などの同期フォルダ）に置かれた JSON を読む（shared_folder.py）
+    "shared_enabled": False,
+    "shared_dir": "",  # 見張るフォルダ。空なら未設定
+    "shared_interval": SHARED_INTERVAL_DEFAULT,  # 確かめる間隔（秒）
+    "shared_cleanup": True,  # 1時間たった発話ファイルを共有フォルダから消す
 }
 
 
@@ -393,7 +402,7 @@ class Engine:
         s = json.loads(json.dumps(DEFAULT_SETTINGS))
         saved = self._load_json(self.settings_path, {})
         if isinstance(saved, dict):
-            for k in ("enabled", "keep_when_off", "ws_enabled"):
+            for k in ("enabled", "keep_when_off", "ws_enabled", "shared_enabled", "shared_cleanup"):
                 if isinstance(saved.get(k), bool):
                     s[k] = saved[k]
             for k in ("ws_host", "ws_token", "tts_model", "tts_reference_id", "export_dir"):
@@ -403,6 +412,11 @@ class Engine:
                 s["language"] = saved["language"]
             if isinstance(saved.get("ws_port"), int) and 0 < saved["ws_port"] < 65536:
                 s["ws_port"] = saved["ws_port"]
+            if isinstance(saved.get("shared_dir"), str):  # 空（未設定）に戻せる
+                s["shared_dir"] = saved["shared_dir"].strip()
+            interval = saved.get("shared_interval")
+            if isinstance(interval, (int, float)) and not isinstance(interval, bool):
+                s["shared_interval"] = max(SHARED_INTERVAL_MIN, min(SHARED_INTERVAL_MAX, int(interval)))
             if isinstance(saved.get("volume"), (int, float)):
                 s["volume"] = max(0, min(100, int(saved["volume"])))
             try:  # タグの一覧。壊れていたら既定に戻す
@@ -593,16 +607,24 @@ class Engine:
             log(self.base, "ws token generated and saved to settings.json")
         return self.settings["ws_token"]
 
-    def enqueue(self, msg, ip=None, source="ws"):
-        """メッセージを queue\\ に原子的に置く（WebSocket / HTTP 受信用）。ファイル名を返す。"""
+    def enqueue(self, msg, ip=None, source="ws", mtime=None, msg_id=None):
+        """メッセージを queue\\ に原子的に置く（WebSocket / HTTP / 共有フォルダ用）。ファイル名を返す。
+
+        mtime を渡すと、置いたファイルの更新時刻をその値にする。共有フォルダから拾ったものの
+        順番と15分の期限を、元のファイルが書かれた時刻で数えるため。
+        """
         out = normalize_message(msg)
         # 送り手が何を書いてきても、経路と送信元はここで付け直す
         out["source"] = source
         out["source_ip"] = clean_ip(ip)
+        if msg_id:
+            out["msg_id"] = msg_id  # 送り手が付けた id（done\\ に残るので、後から追える）
         name = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}.json"
         part = os.path.join(self.queue_dir, name + ".part")
         with open(part, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False)
+        if mtime is not None:
+            os.utime(part, (mtime, mtime))
         os.replace(part, os.path.join(self.queue_dir, name))
         return name
 
