@@ -23,7 +23,7 @@ AI アシスタントの発言を、PC のスピーカーで読み上げる、Wi
 
 画面は英語と日本語を切り替えられます（既定は英語）。[言語](#言語) を見てください。この README では、日本語にしたときの表示で説明します。
 
-バージョンは、ウィンドウのタイトル（`yomiage-tagvoice v0.7.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。
+バージョンは、ウィンドウのタイトル（`yomiage-tagvoice v0.7.0`）と起動時のログに出ます。`engine.py` の `VERSION` の1か所で管理しています。バージョンごとの変更点は [CHANGELOG.ja.md](CHANGELOG.ja.md) にあります。
 
 このアプリは、バージョン 0.3.0 までは **ai-voice-speaker** という名前でした。前のリポジトリのアドレスは、ここへ転送されます。前の名前の設定は、もう読みません。名前が変わる前にセットアップした場合は、[docs/MIGRATION.ja.md](docs/MIGRATION.ja.md) の手順を一度だけ行ってください。
 
@@ -425,6 +425,7 @@ powershell -ExecutionPolicy Bypass -File .\install_task.ps1
 | `install_launchagent.sh` | macOS: LaunchAgent を登録する（未検証） |
 | `settings.example.json`、`fish.env.example` | サンプル。本物のファイルは手元で作られ、コミットされません |
 | `AGENTS.md` | AI エージェント向けの入り口と、メッセージの形式（英語） |
+| `CHANGELOG.md`、`CHANGELOG.ja.md` | バージョンごとの変更点（英語と日本語） |
 | `docs/` | AI エージェント向けの導入ガイドと、このページの画面写真 |
 | `tests/` | 単体テスト |
 

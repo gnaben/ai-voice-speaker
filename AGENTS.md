@@ -216,6 +216,16 @@ curl -sS -m 5 -X POST "http://$HOST:8765/speak" \
   -H "Authorization: Bearer $YOMIAGE_TAGVOICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"type": "command", "command": "set_volume", "value": 40}'
 ```
+## If you change this repository
+
+When a change raises `VERSION` in `engine.py`, updating the changelog is part of the same change, not a follow-up. A version bump without a changelog entry is incomplete.
+
+- Add a section for the new version at the top of **both** [CHANGELOG.md](CHANGELOG.md) (English) and [CHANGELOG.ja.md](CHANGELOG.ja.md) (Japanese), with the version and the date as the heading. Keep the two files saying the same thing.
+- Sort the entries under **Added**, **Changed** and **Fixed**, and write them for the person who uses the app: what they can now do, what behaves differently, and anything they must do when updating. Do not paste commit messages or list file names.
+- Write only what the change really does. Leave out what you cannot confirm.
+- Update the version shown in the READMEs (`yomiage-tagvoice vX.Y.Z`) in the same commit.
+- Before committing, check that no token, API key, voice ID or personal path has entered any file.
+
 ## Instructions to give an agent
 
 To make an agent speak its replies, paste the block from [docs/AGENT_GUIDE.md](docs/AGENT_GUIDE.md#3-tell-the-agent-to-use-it) into whatever instruction file that agent reads: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, a Cursor rules file, a system prompt, and so on. The block is the same for all of them.

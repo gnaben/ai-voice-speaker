@@ -29,7 +29,7 @@ This app was called **ai-voice-speaker** until version 0.3.0, and the old reposi
 
 The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`yomiage-tagvoice v0.7.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`.
+The version is shown in the window title (`yomiage-tagvoice v0.7.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Requirements
 
@@ -425,6 +425,7 @@ Read this before you let another machine send to the app.
 | `install_launchagent.sh` | macOS: registers the LaunchAgent (untested) |
 | `settings.example.json`, `fish.env.example` | Samples; the real files are created locally and not committed |
 | `AGENTS.md` | Entry point for AI agents, with the message format |
+| `CHANGELOG.md`, `CHANGELOG.ja.md` | What changed in each version, in English and Japanese |
 | `docs/` | Setup guide for AI agents, and the screenshots used on this page |
 | `tests/` | Unit tests |
 
