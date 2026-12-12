@@ -203,13 +203,15 @@ The app also accepts a few commands, sent the same way as text (`POST /speak`, a
 | `{"type": "command", "command": "set_volume", "value": 40}` | Volume, 0 to 100 (clamped) |
 | `{"type": "command", "command": "stop"}` | Stop what is playing now |
 | `{"type": "command", "command": "clear_queue"}` | Discard everything that is waiting |
+| `{"type": "command", "command": "get_status"}` | Read-only: changes nothing, replies with the current state |
 
 - **Only send a command when the person asked for that change.** These switch the person's own controls: do not mute, unmute or change the volume on your own initiative.
 - Nothing else exists. You cannot change the voice, the model, the language, the token or any folder this way, and an unknown command is refused.
+- **`get_status` is the safe way to look before you act.** It changes nothing. The reply has `enabled` (speech on/off), `tags` (`{tag key: on/off}`; these are the valid values for `category` and `set_tag`), `tag_labels` (`{tag key: name shown in the window}`), `volume`, `state` (`"idle"` / `"generating"` / `"playing"`), `queue` (messages waiting), `shared_folder` (`{"enabled": ..., "commands": ...}`) and `version`. It never contains the token, the voice ID, the API key or a folder path. It works over HTTP and WebSocket only; through the shared folder it is refused, because no reply can be sent there. Use it to find out why a message was not spoken (`enabled` is false, or the tag is off, or `volume` is 0) instead of changing settings to find out.
 - `value` for `set_enabled` and `set_tag` must be a JSON boolean, not a string or a number.
 - Over HTTP and WebSocket the command runs at once and the reply tells you the result: `{"ok": true, "command": "set_volume", "value": 40}`, or `{"ok": false, "error": "unknown tag: lab"}` with HTTP status 400. No `id` is needed.
 - Through the shared folder, write one file per command exactly like a message file (same file name, with an `id`). It runs only if the person has ticked **Allow commands from the shared folder** in the app; otherwise it is refused and listed in the history. You get no reply either way, so tell the person to check the history.
-- With the bundled command: `python3 speak.py --command set_enabled --value false`, `--command set_tag --tag chat --value true`, `--command set_volume --value 40`, `--command stop`, `--command clear_queue`. Add `--folder <path>` to go through the shared folder.
+- With the bundled command: `python3 speak.py --command set_enabled --value false`, `--command set_tag --tag chat --value true`, `--command set_volume --value 40`, `--command stop`, `--command clear_queue`, `--command get_status` (prints the state as one line of JSON). Add `--folder <path>` to go through the shared folder (not for `get_status`).
 
 ```bash
 curl -sS -m 5 -X POST "http://$HOST:8765/speak" \

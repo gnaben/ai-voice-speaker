@@ -26,9 +26,10 @@ Commands: instead of text, --command asks the app to do something. Only these ex
     speak.py --command set_volume --value 40          volume, 0 to 100
     speak.py --command stop                           stop what is playing now
     speak.py --command clear_queue                    drop everything that is waiting
+    speak.py --command get_status                     print the app's current state as JSON
 Over HTTP the app answers at once with what it did. Through a shared folder (--folder) the
 command only runs when "Allow commands from the shared folder" is ticked in the app, and
-there is no answer.
+there is no answer. get_status changes nothing and needs an answer, so it works over HTTP only.
 
 Exit status: 0 when the app accepted the text, 1 otherwise. With --quiet nothing is
 printed and the exit status is always 0, so a failed send never disturbs the caller.
@@ -42,7 +43,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-COMMANDS = ("set_enabled", "set_tag", "set_volume", "stop", "clear_queue")
+COMMANDS = ("set_enabled", "set_tag", "set_volume", "stop", "clear_queue", "get_status")
 TRUE_WORDS, FALSE_WORDS = ("true", "on", "yes", "1"), ("false", "off", "no", "0")
 
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".config", "yomiage-tagvoice", "config.json")
@@ -160,6 +161,8 @@ def main(argv=None):
             message["model"] = a.model
         if a.voice:
             message["voice"] = a.voice
+    if folder and a.command == "get_status":
+        return fail("get_status needs an answer, and a shared folder cannot give one: use --url (HTTP)")
     if folder:
         try:
             name = drop(folder, message)
@@ -175,7 +178,10 @@ def main(argv=None):
     if not reply.get("ok"):
         return fail("the app refused the message: %s" % reply.get("error", "unknown error"))
     if not a.quiet:
-        if a.command:  # e.g. "done set_volume value=40"
+        if a.command == "get_status":  # the state as one line of JSON, for a program to read
+            print(json.dumps({k: v for k, v in reply.items() if k not in ("ok", "command")},
+                             ensure_ascii=False, sort_keys=True))
+        elif a.command:  # e.g. "done set_volume value=40"
             extra = ["%s=%s" % (k, json.dumps(v)) for k, v in sorted(reply.items()) if k not in ("ok", "command")]
             print(" ".join(["done", a.command] + extra))
         else:

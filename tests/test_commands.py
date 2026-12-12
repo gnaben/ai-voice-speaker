@@ -30,9 +30,12 @@ def cmd(name, **fields):
 
 
 class CheckCommandTest(unittest.TestCase):
-    def test_allow_list_is_exactly_the_five_commands(self):
+    def test_allow_list_is_exactly_these_commands(self):
         self.assertEqual(set(commands.COMMANDS),
-                         {"set_enabled", "set_tag", "set_volume", "stop", "clear_queue"})
+                         {"set_enabled", "set_tag", "set_volume", "stop", "clear_queue", "get_status"})
+        self.assertEqual(commands.READ_ONLY, ("get_status",))
+        self.assertEqual(commands.check_command(cmd("get_status", value=1, tag="x")), {"command": "get_status"})
+        self.assertEqual(commands.describe({"command": "get_status"}), "get_status")
 
     def test_valid_commands_are_normalized(self):
         check = commands.check_command
@@ -263,6 +266,104 @@ class RunCommandTest(EngineCase):
         self.engine.enqueue({"type": "speak", "text": "a"})
         self.engine.enqueue({"text": "b"})  # type 無しは今までどおり
         self.assertEqual(len(os.listdir(self.engine.queue_dir)), 2)
+
+
+class GetStatusTest(EngineCase):
+    SECRETS = {"ws_token": "tok-SECRET-0123456789", "tts_reference_id": "voice-SECRET-abcdef",
+               "shared_dir": r"C:\\Users\\someone\\SECRET Drive", "export_dir": r"D:\\SECRET-exports",
+               "ws_host": "192.0.2.77", "ws_port": 54321, "tts_model": "model-SECRET"}
+
+    def test_reply_describes_the_current_state(self):
+        self.engine.update_settings(enabled=False, volume=35, keep_when_off=True,
+                                    categories={"chat": False}, shared_enabled=True, shared_commands=True)
+        self.engine.enqueue({"text": "待ち1"})
+        self.engine.enqueue({"text": "待ち2"})
+        reply = self.run_cmd("get_status")
+        self.assertEqual(set(reply), {"ok", "command", "enabled", "keep_when_off", "tags", "tag_labels", "volume",
+                                      "state", "queue", "shared_folder", "version"})
+        self.assertEqual((reply["ok"], reply["command"]), (True, "get_status"))
+        self.assertEqual((reply["enabled"], reply["keep_when_off"], reply["volume"]), (False, True, 35))
+        self.assertEqual(reply["tags"], dict(self.engine.settings["categories"]))
+        self.assertIs(reply["tags"]["chat"], False)
+        self.assertIs(reply["tags"]["report"], True)
+        self.assertEqual(list(reply["tag_labels"]), list(reply["tags"]))  # 同じキー、同じ順番
+        self.assertEqual(reply["tag_labels"]["chat"], self.engine.category_label("chat"))
+        self.assertEqual((reply["state"], reply["queue"]), ("idle", 2))
+        self.assertEqual(reply["shared_folder"], {"enabled": True, "commands": True})
+        self.assertEqual(reply["version"], eng.VERSION)
+        json.dumps(reply)  # そのまま JSON にできる
+
+    def test_state_says_playing_while_something_plays(self):
+        started, release = threading.Event(), threading.Event()
+
+        def player(path, get_volume, stop_event):
+            started.set()
+            release.wait(5)
+            return "played"
+
+        self.engine = self.make_engine(player)
+        self.engine.enqueue({"text": "長い話"})
+        self.engine.enqueue({"text": "次の話"})
+        worker = threading.Thread(target=self.engine._step)
+        worker.start()
+        self.assertTrue(started.wait(5))
+        reply = self.run_cmd("get_status")
+        self.assertEqual((reply["state"], reply["queue"]), ("playing", 1))
+        release.set()
+        worker.join(5)
+
+    def test_reply_holds_no_secret(self):
+        self.engine.update_settings(**self.SECRETS)
+        self.engine.enqueue({"text": "SECRET な発話の中身"}, "192.0.2.88")
+        while self.engine._step():
+            pass
+        self.engine.enqueue({"text": "SECRET な待ち"}, "192.0.2.89")
+        text = json.dumps(self.run_cmd("get_status"), ensure_ascii=False)
+        for value in list(self.SECRETS.values()) + ["SECRET", "192.0.2.", "token", "reference", "model", "dir",
+                                                    "path", "host", "54321"]:
+            self.assertNotIn(str(value), text)
+
+    def test_changes_nothing_and_leaves_no_history_row(self):
+        self.engine.enqueue({"text": "待ち"})
+        before, queued = self.saved(), os.listdir(self.engine.queue_dir)
+        mtime = os.path.getmtime(os.path.join(self.base, "settings.json"))
+        self.events()
+        for _ in range(5):
+            self.run_cmd("get_status", source="http", ip="192.0.2.9")
+        self.assertEqual(self.saved(), before)
+        self.assertEqual(os.path.getmtime(os.path.join(self.base, "settings.json")), mtime)
+        self.assertEqual(os.listdir(self.engine.queue_dir), queued)
+        self.assertEqual(self.engine.history, [])  # 何度聞かれても、履歴は埋まらない
+        self.assertNotIn(("command",), self.events())
+        self.assertIn("command done via http from 192.0.2.9: get_status", self.log_text())
+
+    def test_through_the_shared_folder_it_is_not_run_whatever_the_permission(self):
+        folder = os.path.join(self.tmp.name, "drive")
+        os.makedirs(folder)
+        self.engine.update_settings(shared_enabled=True, shared_dir=folder)
+        shared = sf.SharedFolder(self.engine)
+        calls = []
+        self.engine.status = lambda: calls.append(1) or {}
+        for i, allowed in enumerate((False, True)):
+            self.engine.update_settings(shared_commands=allowed)
+            with open(os.path.join(folder, f"{i}.json"), "w", encoding="utf-8") as f:
+                json.dump(cmd("get_status", id=f"g-{i}"), f)
+            self.assertEqual(shared.scan(folder), 0)
+        self.assertEqual(calls, [])
+        self.assertEqual([(h["kind"], h["status"], h["source"], h["text"]) for h in self.engine.history],
+                         [("command", "command_no_reply", "shared", "get_status")] * 2)
+        self.assertIn("command refused via shared from unknown: get_status (this route cannot send a reply)",
+                      self.log_text())
+        self.assertEqual(sf.SharedFolder(self.engine).scan(folder), 0)  # 処理済みとして記録されている
+        self.assertEqual(len(self.engine.history), 2)
+        for lang in i18n.LANGUAGES:
+            self.assertTrue(i18n.STRINGS["status.command_no_reply"][lang])
+
+    def test_queue_folder_does_not_run_it(self):
+        with open(os.path.join(self.engine.queue_dir, "a.json"), "w", encoding="utf-8") as f:
+            json.dump(cmd("get_status"), f)
+        self.assertFalse(self.engine._step())
+        self.assertEqual(os.listdir(self.engine.done_dir), ["a.json.bad"])
 
 
 class SharedFolderCommandTest(EngineCase):
@@ -510,6 +611,18 @@ class ServerCommandTest(unittest.TestCase):
         status, reply = self.post(cmd("set_tag", tag="nosuch", value=True), **self.auth)
         self.assertEqual((status, reply["ok"]), (400, False))
         self.assertEqual(self.post(cmd("format_disk"), **self.auth)[0], 400)
+
+    def test_get_status_over_websocket_and_http(self):
+        self.engine.update_settings(volume=42, categories={"chat": False})
+        ws_reply = self.talk([cmd("get_status")], **self.auth)[0]
+        status, http_reply = self.post(cmd("get_status"), **self.auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(ws_reply, http_reply)
+        self.assertEqual((ws_reply["ok"], ws_reply["volume"], ws_reply["tags"]["chat"], ws_reply["enabled"]),
+                         (True, 42, False, True))
+        self.assertNotIn(self.ws.token, json.dumps(ws_reply))
+        self.assertEqual(self.engine.history, [])
+        self.assertEqual(self.post(cmd("get_status"))[0], 401)  # トークンが無ければ、状態も教えない
 
     def test_commands_need_the_token(self):
         self.assertEqual(self.post(cmd("set_enabled", value=False))[0], 401)

@@ -7,6 +7,10 @@
     {"type": "command", "id": "<uuid>", "command": "set_volume", "value": 40}
     {"type": "command", "id": "<uuid>", "command": "stop"}
     {"type": "command", "id": "<uuid>", "command": "clear_queue"}
+    {"type": "command", "command": "get_status"}
+
+get_status だけは読み取り専用で、何も変えない。今の状態（発話 ON/OFF・タグ・音量など）を返事で返す。
+返事を返せる入り口（WebSocket / HTTP）でだけ実行する。
 
 できるのは下の COMMANDS だけ（許可リスト）。声・モデル・言語・トークン・見張るフォルダなどの設定は、
 遠くからは変えられない。ここに足さない限り、変えられるようにはならない。
@@ -16,7 +20,9 @@
 import math
 
 # 受け付けるコマンド。これ以外は実行しない
-COMMANDS = ("set_enabled", "set_tag", "set_volume", "stop", "clear_queue")
+COMMANDS = ("set_enabled", "set_tag", "set_volume", "stop", "clear_queue", "get_status")
+# 何も変えず、返事で答えるだけのコマンド。返事を返せない入り口（共有フォルダ）では実行しない
+READ_ONLY = ("get_status",)
 # メッセージの "type"。無ければ発話
 TYPE_SPEAK, TYPE_COMMAND = "speak", "command"
 

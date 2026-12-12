@@ -8,6 +8,7 @@ HTTP:   POST http://<host>:8765/speak に同じ JSON を送っても受け取る
 コマンド: {"type": "command", "command": "set_volume", "value": 40} のような JSON（commands.py）は、
         キューに置かずにその場で実行し、結果を {"ok": true, "command": "...", ...} で返す。
         トークンで認証済みの入り口なので、いつでも受け付ける。
+        {"type": "command", "command": "get_status"} は何も変えず、今の状態を返す。
 
 依存は aiohttp だけ（pip install -r requirements.txt）。
 """

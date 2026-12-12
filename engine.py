@@ -21,14 +21,14 @@ import uuid
 from datetime import datetime
 
 import i18n
-from commands import TYPE_COMMAND, describe, message_type
+from commands import READ_ONLY, TYPE_COMMAND, describe, message_type
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 # ==== ここから: この置き場所ごとに変えてよい値 ====
 # アプリの名前とバージョン。バージョンはここだけで管理する（ウィンドウのタイトルとログに出る）。
 APP_NAME = "yomiage-tagvoice"
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 # 二重起動を見つけるための名前（Windows）、MP3 の既定ファイル名の頭、再生に使う内部の名前（Windows）
 MUTEX_NAME = "Local\\YomiageTagvoice"
 EXPORT_PREFIX = "voice"
@@ -79,7 +79,8 @@ SOURCES = ["ws", "http", "folder", "shared"]
 STATUSES = ["waiting", "generating", "playing", "played", "stopped", "failed",
             "filtered", "discarded_off", "no_text",
             # コマンド（commands.py）の行。実行したもの / 共有フォルダの許可が無くて断ったもの
-            "command_done", "command_refused"]
+            # command_no_reply: 返事で答えるコマンド（get_status）が、返事を返せない入り口から届いた
+            "command_done", "command_refused", "command_no_reply"]
 # 言語切替の前の history.json には、日本語の文字列がそのまま入っている。読み込むときに直す。
 LEGACY_STATUSES = {i18n.STRINGS["status." + code]["ja"]: code for code in STATUSES}
 EXPIRE_SEC = 15 * 60
@@ -551,6 +552,11 @@ class Engine:
         """
         name = cmd["command"]
         reply = {"ok": True, "command": name}
+        if name in READ_ONLY:
+            # 何も変えないので、履歴には残さず（定期的に聞かれると履歴が埋まる）、ログにだけ残す
+            reply.update(self.status())
+            log(self.base, f"command done via {source} from {clean_ip(ip) or 'unknown'}: {describe(cmd)}")
+            return reply
         if name == "set_enabled":
             self.update_settings(enabled=cmd["value"])
             reply["value"] = cmd["value"]
@@ -579,11 +585,37 @@ class Engine:
         self.events.put(("command",))
         return reply
 
-    def refuse_command(self, cmd, source, ip=None):
-        """許可が無くて実行しなかったコマンドを、履歴とログに残す（後から気づけるように）。"""
-        self._add_history(describe(cmd), "", "command_refused", source, clean_ip(ip), kind="command")
-        log(self.base, f"command refused via {source} from {clean_ip(ip) or 'unknown'}:"
-                       f" {describe(cmd)} (commands from this route are not allowed)")
+    def status(self):
+        """get_status の返事に入れる、今の状態。秘密は入れない。
+
+        入れないもの: トークン、声の ID、API キー、フォルダの場所、履歴の中身、送信元のアドレス。
+        """
+        with self.lock:
+            s = self.settings
+            out = {
+                "enabled": s["enabled"],  # 発話全体の ON/OFF
+                "keep_when_off": s["keep_when_off"],  # OFF の間のメッセージを溜めるか
+                "tags": dict(s["categories"]),  # {タグのキー: ON/OFF}
+                "volume": s["volume"],
+                "shared_folder": {"enabled": s["shared_enabled"], "commands": s["shared_commands"]},
+            }
+        out["tag_labels"] = self.category_labels()  # {タグのキー: 画面に出している名前}
+        out["state"] = self.state  # "idle" / "generating" / "playing"
+        out["queue"] = len(self._pending_files()) + self._replays.qsize()  # 待っている件数
+        out["version"] = VERSION
+        return out
+
+    def refuse_command(self, cmd, source, ip=None, reason="not_allowed"):
+        """実行しなかったコマンドを、履歴とログに残す（後から気づけるように）。
+
+        reason: "not_allowed" は許可が無い。"no_reply" は返事を返せない入り口に、返事で答えるコマンドが来た。
+        """
+        status, why = {
+            "not_allowed": ("command_refused", "commands from this route are not allowed"),
+            "no_reply": ("command_no_reply", "this route cannot send a reply"),
+        }[reason]
+        self._add_history(describe(cmd), "", status, source, clean_ip(ip), kind="command")
+        log(self.base, f"command refused via {source} from {clean_ip(ip) or 'unknown'}: {describe(cmd)} ({why})")
 
     def replay(self, entry_id):
         self._replays.put(entry_id)

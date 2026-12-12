@@ -160,6 +160,23 @@ class SpeakClientTest(unittest.TestCase):
         self.assertEqual(self.queued(), [])
         self.assertEqual([h["source"] for h in self.engine.history], ["http"] * 6)
 
+    def test_get_status_prints_the_state_as_json(self):
+        self.engine.update_settings(volume=37, categories={"chat": False})
+        code, out, err = self.run_speak("--url", self.url, "--token", self.ws.token, "--command", "get_status")
+        self.assertEqual((code, err), (0, ""))
+        state = json.loads(out)
+        self.assertEqual((state["volume"], state["enabled"], state["tags"]["chat"], state["state"]),
+                         (37, True, False, "idle"))
+        self.assertNotIn("ok", state)
+        self.assertNotIn(self.ws.token, out)
+        self.assertEqual(self.engine.history, [])
+        folder = os.path.join(self.tmp.name, "drive")
+        os.makedirs(folder)
+        code, out, err = self.run_speak("--folder", folder, "--command", "get_status")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("shared folder cannot give one", err)
+        self.assertEqual(os.listdir(folder), [])  # 返事の来ないファイルは書かない
+
     def test_command_errors_are_reported(self):
         args = ("--url", self.url, "--token", self.ws.token)
         code, out, err = self.run_speak(*args, "--command", "set_tag", "--tag", "nosuch", "--value", "true")

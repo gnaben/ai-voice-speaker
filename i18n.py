@@ -74,6 +74,7 @@ STRINGS = {
     "status.no_text": {"ja": "読む文字なし", "en": "Nothing to read"},
     "status.command_done": {"ja": "実行", "en": "Done"},
     "status.command_refused": {"ja": "拒否（許可なし）", "en": "Refused (not allowed)"},
+    "status.command_no_reply": {"ja": "拒否（返事を返せない）", "en": "Refused (no reply here)"},
     "command.label": {"ja": "コマンド", "en": "Command"},
     "menu.replay": {"ja": "再生", "en": "Replay"},
     "menu.regen": {"ja": "モデルを変えて再生", "en": "Replay with another model"},

@@ -23,7 +23,7 @@ import re
 import threading
 import time
 
-from commands import check_command, is_command
+from commands import READ_ONLY, check_command, is_command
 from engine import EXPIRE_SEC, log, normalize_message
 
 # 1ファイルの大きさと、読み上げる文章の長さの上限
@@ -243,6 +243,11 @@ class SharedFolder:
 
     def _command(self, cmd, name, key):
         """コマンドのファイル1つ。画面で許可してあるときだけ実行する。"""
+        if cmd["command"] in READ_ONLY:
+            # 返事で答えるコマンド（get_status）。ここからは返事を返せないので、許可があっても実行しない
+            self.engine.refuse_command(cmd, "shared", reason="no_reply")
+            log(self.engine.base, f"shared: command refused (no reply on this route): {name} ({key})")
+            return
         with self.engine.lock:
             allowed = self.engine.settings["shared_commands"]
         if not allowed:

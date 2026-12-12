@@ -6,6 +6,20 @@ What changed in each version of yomiage-tagvoice, newest first. The version you 
 
 Each version lists what was **Added**, **Changed** or **Fixed**. "Take care when updating" marks the few changes that need you to do something.
 
+## 0.8.0 (2026-12-12)
+
+Senders can now ask the app how it is set.
+
+### Added
+
+- **`get_status` command.** It changes nothing and replies with the current state: whether speech is on, which tags are on (with the names shown in the window), the volume, whether something is being generated or played, how many messages are waiting, and whether the shared folder is watched. See [Asking for the current state](README.md#asking-for-the-current-state-get_status).
+- The reply never contains the token, the voice ID, the API key or any folder path.
+- It works over HTTP and WebSocket, the routes that can answer. A `get_status` file dropped into the shared folder is not run and is listed in the history as "Refused (no reply here)".
+- `speak.py --command get_status` prints the state as one line of JSON.
+
+### Changed
+
+- Nothing changes for the existing commands. `get_status` requests are not added to the history, so asking often does not push real entries out.
 ## 0.7.0 (2026-12-12)
 
 Senders can now operate the app, not only make it speak.

@@ -19,7 +19,7 @@ This app was called **ai-voice-speaker** until version 0.3.0, and the old reposi
 *The main window. Everything in the screenshots on this page is made-up sample data: the voice field is empty and the sender addresses are documentation examples (192.0.2.x). The screenshots were taken before version 0.6.0 and do not show the Shared folder section, which sits between Voice and Volume.*
 
 - Receives text over HTTP, WebSocket, a watched folder, or JSON files dropped into a shared, synced folder such as Google Drive
-- The same routes accept a few [commands](#commands-speech-onoff-tags-volume-stop-clear-queue): speech on/off, a tag on/off, volume, stop, clear the queue. Nothing else can be changed from outside.
+- The same routes accept a few [commands](#commands-speech-onoff-tags-volume-stop-clear-queue): speech on/off, a tag on/off, volume, stop, clear the queue, and `get_status` to ask how the app is set. Nothing else can be changed from outside.
 - Tags on each message (report, chat, question, alert, ...) and a filter for which tags are spoken
 - Volume, stop, clear queue, history with replay
 - Voice and model can be changed in the window, in `settings.json`, or per message
@@ -29,7 +29,7 @@ This app was called **ai-voice-speaker** until version 0.3.0, and the old reposi
 
 The window is in English or Japanese; see [Language](#language).
 
-The version is shown in the window title (`yomiage-tagvoice v0.7.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+The version is shown in the window title (`yomiage-tagvoice v0.8.0`) and in the log at startup. It is defined in one place, `VERSION` in `engine.py`. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Requirements
 
@@ -228,8 +228,9 @@ Besides text to speak, the app accepts a small set of commands as JSON, so that 
 | `set_volume` | `value`: a number | Volume. Values outside 0 to 100 are pulled to the nearest end |
 | `stop` | none | Stop the message being generated or played at that moment |
 | `clear_queue` | none | Discard everything that is waiting |
+| `get_status` | none | Read-only: changes nothing and replies with the current state. See [below](#asking-for-the-current-state-get_status) |
 
-- **These five are all there is.** The list is fixed in `commands.py`. The voice, the model, the language, the token, the watched folder and every other setting cannot be changed from outside.
+- **These six are all there is**, and only the first five change anything. The list is fixed in `commands.py`. The voice, the model, the language, the token, the watched folder and every other setting cannot be changed from outside.
 - **Types are checked strictly.** `value` for `set_enabled` and `set_tag` must be JSON `true` or `false`; `"false"` and `0` are refused, so a mistake cannot switch something the wrong way. An unknown command or a wrong value is not run and is noted in `logs/app.log`.
 - **HTTP and WebSocket: always accepted**, because the sender has already shown the token. The command runs at once, without waiting in the queue, and the reply says what happened: `{"ok": true, "command": "set_volume", "value": 40}` (the value actually set), `{"ok": true, "command": "stop", "stopped": true}`, `{"ok": true, "command": "clear_queue", "cleared": 3}`, or `{"ok": false, "error": "unknown tag: lab"}` (HTTP status 400).
 - **Shared folder: only when you tick "Allow commands from the shared folder"** in the window. It is off by default, because that route has no token: with it on, anyone who can write to the folder can unmute this PC or turn its volume up. While it is unticked, a command file is not run and is listed in the history as **Refused (not allowed)**; ticking the box later does not run it. Command files otherwise follow the same rules as message files: one command per file, the same file name, the `id` is recorded so that a command runs once (also after a restart), files older than 15 minutes are ignored, half-synced files are retried, the size limit is the same, and old files are tidied away after an hour. The sender gets no reply.
@@ -239,6 +240,41 @@ Besides text to speak, the app accepts a small set of commands as JSON, so that 
 - A command acts when it is read. `stop` stops what is playing at that moment; it does not cancel messages that are still waiting (`clear_queue` does that).
 - Over HTTP and WebSocket the `id` is optional and is not used: each request is run once and answered.
 
+#### Asking for the current state: `get_status`
+
+`get_status` is read-only: it changes nothing, and the reply describes how the app is set at that moment. Use it to check before or after another command, or to find out why nothing is being spoken.
+
+```json
+{"type": "command", "command": "get_status"}
+```
+
+```json
+{"ok": true, "command": "get_status",
+ "enabled": true, "keep_when_off": false, "volume": 80,
+ "tags": {"report": true, "chat": false, "question": true, "alert": true, "other": true},
+ "tag_labels": {"report": "Report", "chat": "Chat", "question": "Question", "alert": "Alert", "other": "Other"},
+ "state": "idle", "queue": 0,
+ "shared_folder": {"enabled": false, "commands": false},
+ "version": "0.8.0"}
+```
+
+| Field | Meaning |
+|---|---|
+| `enabled` | Speech as a whole is on (`true`) or off |
+| `keep_when_off` | Messages that arrive while speech is off are held (`true`) or discarded |
+| `volume` | 0 to 100 |
+| `tags` | Each tag key, and whether it is ticked in the tag filter. These are the keys to use in `category` and in `set_tag` |
+| `tag_labels` | The name shown in the window for each tag key, in the same order |
+| `state` | `"idle"`, `"generating"` or `"playing"` |
+| `queue` | How many messages are waiting |
+| `shared_folder` | `enabled`: the shared folder is being watched. `commands`: commands from it are allowed |
+| `version` | Version of the app |
+
+- **The reply never contains** the token, the voice ID, the API key, the model, any folder path, the address the server listens on, or anything from the history.
+- **HTTP and WebSocket only.** These are the routes that can answer. A `get_status` file dropped into the shared folder is not run, whether or not commands are allowed there, because there is nowhere to send the answer; it is listed in the history as **Refused (no reply here)**. The `queue\` folder does not take it either.
+- It needs the token like everything else on those routes: without it, the state is not revealed.
+- It is not written to the history, so asking often does not push real entries out; each request is noted in `logs/app.log`.
+- With the sender command: `python3 speak.py --command get_status` prints the state as one line of JSON.
 [`client/speak.py`](client/speak.py) sends commands too:
 
 ```bash
@@ -247,6 +283,7 @@ python3 speak.py --command set_tag --tag chat --value true
 python3 speak.py --command set_volume --value 40
 python3 speak.py --command stop
 python3 speak.py --command clear_queue
+python3 speak.py --command get_status
 python3 speak.py --folder /path/to/synced/folder --command set_enabled --value false
 ```
 
@@ -339,7 +376,7 @@ Rest the mouse on a control for about half a second and a short explanation appe
 | Server: listening on :8765, connections N | The server is listening on that port, with N WebSocket connections |
 | Copy token | Copy the shared token to the clipboard |
 
-Status values in the history: Waiting, Generating, Playing, Played, Stopped, Failed, Filtered out, Discarded (speech off), Nothing to read. Rows for [commands](#commands-speech-onoff-tags-volume-stop-clear-queue) say **Command** in the Tag column and have the status Done or Refused (not allowed).
+Status values in the history: Waiting, Generating, Playing, Played, Stopped, Failed, Filtered out, Discarded (speech off), Nothing to read. Rows for [commands](#commands-speech-onoff-tags-volume-stop-clear-queue) say **Command** in the Tag column and have the status Done, Refused (not allowed) or Refused (no reply here).
 
 ## Writing text in the app
 
